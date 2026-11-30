@@ -44,26 +44,19 @@ def main() -> None:
     args = _parse_args()
     if not torch.cuda.is_available():
         raise SystemExit("piquant.profile needs a CUDA GPU, and none is available.")
+
     console = Console()
     torch.set_float32_matmul_precision(MATMUL_PRECISION)
     policy = _load_policy(args.policy, args.steps, args.compile)
-    config = policy.config
-    if args.cuda_graph:
-        torch.manual_seed(GRAPH_SEED)
-    batch = _synthetic_batch(config)
-    if args.compile:
-        console.print(f"torch.compile in {config.compile_mode} mode compiles on the first calls, which can take minutes.")
 
-    action_diff = apply_adarms(policy, batch, args.adarms)
-    if action_diff:
-        _check_actions(action_diff, args.adarms, args.compile, console)
-
-    console.print(f"Warming up for {args.warmup} calls.")
-    torch.cuda.reset_peak_memory_stats()
     if args.cuda_graph:
-        _profile_cuda_graph(args, policy, batch, console)
+        _profile_cuda_graph(args, policy, console)
         return
+
+    config = policy.config
+    batch, action_diff = _prepare_measurement(args, policy, console)
     calls, prefix = measure(policy, batch, args.warmup, args.iters, breakdown=not args.compile)
+
     run = _Run(
         device=torch.cuda.get_device_name(),
         compiled=args.compile,
@@ -85,18 +78,23 @@ def main() -> None:
 
 
 def _profile_cuda_graph(
-    args: argparse.Namespace, policy: PI05Policy, batch: dict[str, torch.Tensor], console: Console
+    args: argparse.Namespace, policy: PI05Policy, console: Console
 ) -> None:
+    torch.manual_seed(GRAPH_SEED)
+    batch, _ = _prepare_measurement(args, policy, console)
     eager, graph, max_action_error = measure_cuda_graph(policy, batch, args.warmup, args.iters)
+
     eager_total = summarize(eager)[Stage.TOTAL]
     graph_total = summarize(graph)[Stage.TOTAL]
     device = torch.cuda.get_device_name()
     peak_gib = torch.cuda.max_memory_allocated() / 2**30
     speedup = eager_total.median_ms / graph_total.median_ms
+
     console.print(f"{device}, {policy.config.num_inference_steps} denoising steps, adaRMS {args.adarms}")
     console.print(f"Eager median/p90: {eager_total.median_ms:.2f}/{eager_total.p90_ms:.2f} ms")
     console.print(f"Graph median/p90: {graph_total.median_ms:.2f}/{graph_total.p90_ms:.2f} ms")
     console.print(f"Median speedup: {speedup:.2f}x. Max action error: {max_action_error:.3g}. Peak: {peak_gib:.2f} GiB.")
+
     if args.output:
         record = {
             "device": device,
@@ -116,6 +114,23 @@ def _profile_cuda_graph(
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(record, indent=2))
         console.print(f"Wrote {args.output}")
+
+
+def _prepare_measurement(
+    args: argparse.Namespace, policy: PI05Policy, console: Console
+) -> tuple[dict[str, torch.Tensor], ActionDiff | None]:
+    batch = _synthetic_batch(policy.config)
+    if args.compile:
+        mode = policy.config.compile_mode
+        console.print(f"torch.compile in {mode} mode compiles on the first calls, which can take minutes.")
+
+    action_diff = apply_adarms(policy, batch, args.adarms)
+    if action_diff:
+        _check_actions(action_diff, args.adarms, args.compile, console)
+
+    console.print(f"Warming up for {args.warmup} calls.")
+    torch.cuda.reset_peak_memory_stats()
+    return batch, action_diff
 
 
 def _parse_args() -> argparse.Namespace:
