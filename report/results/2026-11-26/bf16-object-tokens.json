@@ -1,0 +1,64 @@
+{
+  "prefix_shapes": [
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 44,
+      "samples": 7
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 45,
+      "samples": 12
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 46,
+      "samples": 67
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 47,
+      "samples": 244
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 48,
+      "samples": 310
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 49,
+      "samples": 283
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 50,
+      "samples": 343
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 51,
+      "samples": 138
+    },
+    {
+      "image_tokens": 768,
+      "prompt_tokens_padded": 200,
+      "prompt_tokens_real": 52,
+      "samples": 5
+    }
+  ],
+  "suffix_lengths": [
+    {
+      "action_tokens": 50,
+      "sample_steps": 14090
+    }
+  ]
+}
