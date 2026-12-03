@@ -3,13 +3,16 @@ import argparse
 import json
 import math
 import statistics
+import sys
 from pathlib import Path
 from types import MethodType
 
 import torch
 from lerobot.utils.constants import OBS_LANGUAGE_TOKENS
 
-from benchmark import make_forward, quantize_rows
+# The fused W8A8 helpers are archived with the 2026-11-28 runs, next to this folder.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "2026-11-28"))
+from benchmark import make_forward, quantize_rows  # noqa: E402
 from piquant.profile import POLICY, _load_policy, _synthetic_batch
 
 
