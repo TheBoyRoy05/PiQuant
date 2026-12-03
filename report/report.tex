@@ -26,7 +26,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{abstract}
-Vision-language-action (VLA) models such as $\pi_{0.5}$ turn camera images and a language instruction into robot actions, but one call takes 81--115 ms on consumer GPUs, so the policy can plan at most 8 to 12 times per second. Quantization is the obvious way to speed it up, yet the one real-kernel study we found reports quantized VLAs running slower than the BF16 baseline. We argue that part of this gap comes from applying language-model quantization recipes without asking which resource each stage of the model is limited by. We build a roofline model of $\pi_{0.5}$ that predicts, for each stage, GPU and number format, whether the stage is limited by compute or by memory bandwidth. It predicts that the vision encoder and language model are compute-bound, so weight-only quantization cannot speed them up while 8-bit activations can. These stages make up 86\% of the BF16 floor on an RTX 3090 Ti at 10 denoising steps and 97\% at 2 steps. In this paper, we measure $\pi_{0.5}$'s per-stage latency on an RTX 3090 Ti and an RTX 5080 and compare those measurements against the roofline. Next, we will test whether simulated 8-bit and 4-bit quantization keeps task success on the LIBERO benchmark.
+Vision-language-action (VLA) models such as $\pi_{0.5}$ map camera images and a language instruction to robot actions, but inference latency limits how fast a policy can replan on consumer GPUs. We build a stage-level roofline model of $\pi_{0.5}$ and compare its predictions against per-stage measurements on two consumer GPUs, showing that compute limits the vision encoder and language prefix while memory bandwidth limits the BF16 action expert. On LIBERO-Spatial, simple round-to-nearest W8A8 and W4A8 quantization stays within one success of the 98/100 BF16 baseline, and real fused INT8 W8A8 on the language prefix scores 99/100. On an RTX 3090, the same 126 fused W8A8 projections slow eager execution, but cut compiled latency (with CUDA Graphs enabled) by 16.6\%, from 130.69 to 109.04 ms (1.20$\times$). Separate from quantization, precomputing the action expert's fixed-timestep normalization layers saves 3.8\% in compiled latency on an RTX 5080 while matching 98/100 LIBERO-Spatial success.
 \end{abstract}
 
 \begin{center}
@@ -44,7 +44,7 @@ Code: \url{https://github.com/TheBoyRoy05/PiQuant}
 
 A VLA policy reads one or more camera images and a task instruction and outputs a short chunk of robot actions. $\pi_{0.5}$ \citep{intelligence2025pi05} does this in three stages. A SigLIP vision encoder turns each image into 256 tokens. A Gemma-2B language model reads the image and text tokens, the prefix, and caches its keys and values. A smaller action expert then reads that cache and produces a chunk of 50 actions by flow matching, running about 10 denoising steps.
 
-Recent work speeds this pass up by fusing kernels and by cutting denoising steps. We focus on the most promising next step on consumer GPUs, and the one that has not yet delivered: quantization. Smaller weights reduce the bytes read from memory, which helps a memory-bound stage. Lower-precision activations let the matrix multiplications run on INT8 tensor cores, which helps a compute-bound stage. On consumer GeForce cards this has significant impact since INT8 tensor-core math runs at four times the rate of BF16 with FP32 accumulation, the mode PyTorch uses for BF16 matrix multiplications.
+Recent work reduces latency through kernel fusion and shorter denoising schedules. We study post-training quantization alongside these execution improvements. Smaller weights reduce the bytes read by a memory-bound stage. Lower-precision weights and activations can also enable higher-throughput integer arithmetic in a compute-bound stage. For robot control, any latency gain must be evaluated alongside closed-loop success, because even a small change in one action can change later observations.
 
 The roofline model \citep{williams2009roofline} makes this concrete. A stage that performs $F$ floating-point operations and moves $B$ bytes on a GPU with peak compute $P$ and memory bandwidth $W$ takes time
 \[
@@ -58,68 +58,175 @@ We call the right-hand side the stage's floor. The stage is compute-bound when t
 \label{tab:roofline}
 \end{table}
 
-Table~\ref{tab:roofline} shows that the vision encoder and language model are compute-bound, and they make up 86\% of the 10-step BF16 floor, or 97\% with 2 steps. Weight-only W4A16 quantization, the standard recipe for language models, leaves their floors unchanged. W8A8 cuts the language model from 46.95 to 12.96 ms. Only the action expert is memory-bound, so it is the one stage where smaller weights pay off.
+Table~\ref{tab:roofline} shows that the vision encoder and language model are compute-bound, and they make up 86\% of the 10-step BF16 floor, or 97\% with 2 steps. Weight-only W4A16 quantization, the standard recipe for language models, leaves their floors unchanged. W8A8 cuts the language model from 46.95 to 12.96 ms. For the BF16 action expert, the model predicts a memory bandwidth limit, so reducing weight traffic can lower the floor.
 
-Real kernels add overhead on top of the floor, and an activation-quantized layer must also quantize its input on the fly. Our question in this paper is how far measured latency sits above these floors on consumer GPUs, and whether quantizing the compute-bound stages turns into real speedup while keeping task success.
+Our question is how far measured latency sits above these floors on consumer GPUs, and whether lowering the precision of language-prefix projections improves realized latency while retaining task success. We measure stage latency, test numerical sensitivity one component at a time, and compare actual INT8 execution at the projection, prefix, and policy levels.
 
 \subsection{Literature Review}
 
 \paragraph{VLA models.} $\pi_0$ \citep{black2024pi0} introduced the design $\pi_{0.5}$ builds on: a PaliGemma vision-language backbone with a separate action expert trained by flow matching. $\pi_{0.5}$ \citep{intelligence2025pi05} keeps that architecture and adds co-training for open-world generalization. It also conditions the action expert's normalization layers on the flow timestep, which adds weights the expert must read on every denoising step.
 
-\paragraph{Where VLA inference time goes.} \citet{ma2025realtime} optimize $\pi_0$ on an RTX 4090 down to 27.3 ms for two camera views and derive a per-GEMM roofline whose total is 19.7 ms. Our roofline reproduces their vision, language-model and action-expert floors within 5\%, which we use as a check on our model. VLA-Perf \citep{jiang2026vlaperf} measures the arithmetic intensity of each stage and finds the vision encoder (321.4 FLOP/byte) and language model (542.8) above the RTX 4090's balance point of 163.7, so compute-bound, and the action expert (54.0) below it, so memory-bound. Our roofline agrees with that split.
+\paragraph{Where VLA inference time goes.} \citet{ma2025realtime} optimize $\pi_0$ on an RTX 4090 down to 27.3 ms for two camera views and derive a per-GEMM roofline whose total is 19.7 ms. Our roofline reproduces their vision, language-model, and action-expert floors within 5\%, which we use as a check on our model. VLA-Perf \citep{jiang2026vlaperf} measures the arithmetic intensity of each stage and finds the vision encoder (321.4 FLOP/byte) and language model (542.8) above the RTX 4090's balance point of 163.7, so compute-bound, and the action expert (54.0) below it, so memory-bound. Our roofline agrees with that split.
 
 \paragraph{Fewer denoising steps.} SnapFlow \citep{luan2026snapflow} distills $\pi_{0.5}$ into a single denoising step. On LIBERO it reaches 98.75\% success against 97.75\% for the 10-step teacher, and cuts latency from 274 to 83 ms on their setup. Naive one-step sampling already reaches 96.75\%. Cutting steps shrinks only the action expert, so after it the vision encoder and language model, both compute-bound, dominate what remains.
 
-\paragraph{Quantization methods.} Most quantization work targets language models. SmoothQuant \citep{xiao2022smoothquant} moves activation outliers into the weights so both can be stored as INT8 (W8A8). AWQ \citep{lin2023awq} and GPTQ \citep{frantar2022gptq} quantize weights only, to 4 bits. Weight-only methods speed up language-model decoding because decoding one token at a time is memory-bound. That reasoning does not carry over to a VLA prefix of about a thousand tokens, which is compute-bound.
+\paragraph{Quantizing VLAs.} Weight-only 4-bit methods such as AWQ \citep{lin2023awq} and GPTQ \citep{frantar2022gptq} speed up memory-bound language-model decoding, but do not help the compute-bound VLA prefix, which requires activation quantization as well. QuantVLA \citep{zhang2026quantvla} calibrates per-layer scales for post-training quantization of VLAs and reports memory savings. LoopQ \citep{bukhari2026loopq} evaluates quantized $\pi_{0.5}$ in closed loop on LIBERO and the perturbed LIBERO-plus suite alongside real low-bit kernel timing, finding that standard LIBERO can hide accuracy drops and that quantized $\pi_{0.5}$ latency varies by GPU and kernel and can still lag 16-bit at batch size one. VLAQuantBench \citep{xu2026vlaquantbench} evaluates post-training quantization in closed loop on LIBERO, showing that accuracy depends on layer scope, activation precision, and calibration, and that near-ceiling comparisons can hide action differences. It also times real kernels in the OpenVLA-OFT language model on an RTX 4090, where SmoothQuant \citep{xiao2022smoothquant} W8A8 increases action-chunk latency from 139.9 to 181.8 ms. However, they didn't separate how much of that slowdown comes from activation quantization, output rescaling, or the integer matrix multiplication itself.
 
-\paragraph{Quantizing VLAs.} QuantVLA \citep{zhang2026quantvla} calibrates per-layer scales for post-training quantization of VLAs and reports memory savings. VLAQuantBench \citep{xu2026vlaquantbench} evaluates post-training quantization of four VLAs in closed loop on LIBERO. Its accuracy experiments use simulated quantization, and its one real-kernel study, on OpenVLA-OFT's language model on an RTX 4090, finds every quantized method slower than BF16: 18.8 ms per control call for BF16 against 23.8 ms for SmoothQuant and 24.1 ms for AWQ. The authors attribute this to the cost of quantizing activations and dequantizing weights at run time, but they do not profile the kernels. Our roofline suggests one reason for AWQ's slowdown: if OpenVLA-OFT's language-model prefix is compute-bound like $\pi_{0.5}$'s, weight-only quantization adds dequantization work without saving time.
-
-So far, no work we have found reports a measured speedup from quantizing a VLA. We target this gap by quantizing activations to 8 bits in the compute-bound stages and only weights in the memory-bound action expert, then time the result with INT8 kernels.
+We complement these benchmarks with a per-stage latency study of the $\pi_{0.5}$ language prefix on an RTX 3090. Since simple round-to-nearest quantization already holds LIBERO accuracy in our tests, we skip outlier-handling methods such as SmoothQuant and rotations, and measure each step in turn: integer multiplication alone, a complete projection (with activation quantization and fused rescaling), the language prefix, and the full policy.
 
 \subsection{Data Description}
 
 This project uses no training data of its own. We evaluate a pretrained policy in simulation and measure its latency.
 
 \begin{itemize}
-    \item \textbf{Model.} \texttt{lerobot/pi05\_libero\_finetuned}, $\pi_{0.5}$ fine-tuned on LIBERO and released through Hugging Face LeRobot \citep{cadene2024lerobot}. The checkpoint is about 14.5 GB.
-    \item \textbf{Benchmark.} LIBERO \citep{liu2023libero}, a set of simulated tabletop manipulation tasks built on MuJoCo. We use two of its 10-task suites, LIBERO-Spatial first and then LIBERO-Long. Each episode resets a scene from a fixed initial state, runs the policy in closed loop, and records success or failure, so the data we collect are per-episode success rates and per-call latencies.
+    \item \textbf{Model.} \texttt{lerobot/pi05\_libero\_finetuned}, $\pi_{0.5}$ (14.5 GB) fine-tuned on LIBERO and released through Hugging Face LeRobot \citep{cadene2024lerobot}.
+    \item \textbf{Benchmark.} LIBERO \citep{liu2023libero}, a set of simulated tabletop manipulation tasks built on MuJoCo. We use two of its 10-task suites, LIBERO-Spatial and LIBERO-Object. Each episode resets a scene from a fixed initial state, runs the policy in closed loop, and records success or failure, so the data we collect are per-episode success rates and per-call latencies.
     \item \textbf{Hardware.} An RTX 3090 Ti (24 GB) and an RTX 5080 (16 GB) as consumer deployment targets, and GPUs on the National Research Platform (NRP) for closed-loop accuracy runs.
 \end{itemize}
 
-LIBERO is suited to this question because $\pi_{0.5}$ is near its success ceiling there, so any accuracy loss from quantization shows up as a drop from a known baseline. That same ceiling can also hide small losses, which we keep in mind when reading results.
+LIBERO provides a controlled way to compare task success with the same checkpoint and evaluation settings. Because this checkpoint was fine-tuned on LIBERO and already performs near the ceiling, we use the suites as a first screen for accuracy regressions.
 
 \section{Methods}
 
 \subsection{Measuring per-stage latency}
 
-We time $\pi_{0.5}$ as LeRobot 0.6.1 runs the \texttt{lerobot/pi05\_libero\_finetuned} checkpoint, on a synthetic observation shaped like a LIBERO step: two $256 \times 256$ camera images and a prompt padded to 200 tokens. LeRobot also encodes the checkpoint's empty third camera slot, so each call computes a 968-token prefix. The model's work depends only on these shapes, not on pixel or token values, so a synthetic input takes as long as a real one.
+We time $\pi_{0.5}$ as LeRobot 0.6.1 runs the \texttt{lerobot/pi05\_libero\_finetuned} checkpoint, on a synthetic observation shaped like a LIBERO step: two $256 \times 256$ camera images and a prompt padded to 200 tokens. LeRobot also encodes the checkpoint's empty third camera slot, so each call computes a 968-token prefix. The synthetic observation fixes the input shapes for model timing. The timed region begins with inputs on the GPU and excludes simulation, preprocessing, and device transfers.
 
-We time two modes with \texttt{piquant.profile}. Eager mode runs the model as written and is the only mode that exposes the per-stage split. CUDA events mark the vision encoder, the language-model prefix pass and each denoising step, and we read them once after each call, so timing adds no synchronization inside it. Compiled mode keeps the checkpoint's \texttt{torch.compile} in max-autotune mode, as \texttt{lerobot-eval} runs it; its fused graph hides the stage boundaries, so for it we report only the total. Both modes use TF32 matrix multiplications, the setting LeRobot turns on when it compiles. We report the median over 20 calls after 3 warmup calls on the RTX 5080, and over 200 calls after 20 warmup calls on the RTX 3090 Ti.
+We time two modes with \texttt{piquant.profile}. Eager mode runs the model as written and is the only mode that exposes the per-stage split. CUDA events mark the vision encoder, the language-model prefix pass, and each denoising step, and we read them once after each call, so timing adds no synchronization inside it. Compiled mode keeps the checkpoint's \texttt{torch.compile} in max-autotune mode, as \texttt{lerobot-eval} runs it; its fused graph hides the stage boundaries, so for it we report only the total. Both modes allow TF32 for eligible FP32 matrix multiplications. We report the median over 20 calls after 3 warmup calls on the RTX 5080, and over 200 calls after 20 warmup calls on the RTX 3090 Ti.
 
-We compare each stage with its floor for the same 968-token workload. The floors are BF16 except the vision encoder's, which is TF32 because LeRobot keeps that stage in FP32. The action-expert floor also counts all its weights as BF16. The checkpoint stores its normalization weights in FP32, so the shipped model's true floor is higher.
+We compare each stage with its floor for the same 968-token workload. The floors are BF16 except the vision encoder's, which is TF32 because LeRobot keeps that stage in FP32. The action-expert floor also counts all its weights as BF16. The checkpoint stores the adaptive RMS normalization projection weights in FP32, so the idealized floor understates their weight traffic.
+
+\subsection{Closed-loop evaluation and simulated precision}
+
+We run ten episodes for each of the ten tasks per suite using seed 1000, batch size one, eager execution, and ten denoising steps. The checkpoint predicts 50 actions and we execute ten before taking a fresh observation and replanning. An episode is counted as successful when LIBERO reports task completion. The matched baseline for each suite uses the released precision settings, which we call BF16 for brevity. The vision path and selected normalization parameters retain their checkpoint precision.
+
+We apply symmetric round-to-nearest quantization to attention and feed-forward linear layers in either the language prefix or the action expert. Each output channel of the weights and each activation token has its own scale, computed as its maximum absolute value divided by the largest positive integer code. W8A8 uses $[-127,127]$ for weights and activations. W4A8 uses $[-7,7]$ for weights and $[-127,127]$ for activations. We round, clamp, and rescale to the original floating-point dtype before multiplication, so these runs measure task sensitivity to quantization. Simulated quantization keeps floating-point storage and kernels.
+
+\subsection{CUDA Graphs and integer kernel measurements}
+
+We compare warm eager execution with standalone CUDA Graph replay on one RTX 3090, using 100 measurements per mode on fixed device-resident inputs and identical denoising noise. A graph records the CUDA operations and replays them against fixed buffers. This timing excludes observation transfer, capture, and robot or simulator execution. It measures repeated model execution for a fixed workload. A separate compiled comparison uses \texttt{max-autotune} and \texttt{max-autotune-no-cudagraphs}, with independent warmups and 100 calls per mode. We report medians and 90th percentiles.
+
+For the kernel benchmark, we use seeded BF16 tensors shaped like the Gemma gate projection, multiplying $968\times 2048$ by $2048\times 16384$. We compare BF16 with (i) INT8 matrix multiplication on prequantized inputs, (ii) dynamic activation quantization, INT8 multiplication, and separate output rescaling, and (iii) the same full path with a Triton matrix multiplication that rescales its accumulators before writing BF16. Weight packing is done ahead of time. Activation quantization stays in the timed path in both complete W8A8 variants. We use 20 warmup calls and 100 timed calls per variant.
+
+We then apply the fused W8A8 path to all 126 language-prefix attention and feed-forward projections of the pretrained model. In each of two RTX 3090 runs we time 50 pairs of eager calls after ten warmup pairs, alternating which variant runs first and holding synthetic inputs and noise fixed. The second run also brackets the language-prefix forward pass with CUDA events, excluding the vision encoder and denoising from that stage measurement. To measure compiled latency, we run BF16 and the same 126 fused W8A8 projections under \texttt{torch.compile} (\texttt{max-autotune}) on the same RTX 3090 in separate processes, collecting 100 timed calls after 20 warmup calls on fixed synthetic inputs and noise, and verify CUDA Graph capture via \texttt{torch.profiler} for \texttt{cudaGraphLaunch} events. We use the same fused projection implementation to evaluate closed-loop Spatial success on an A10.
+
+\subsection{Timestep-conditioned normalization}
+
+Each adaptive RMS normalization projection maps the flow timestep embedding to modulation values. The ten timesteps are fixed, so we precompute one row per step and replace each projection with a table lookup. We compare the original FP32 projections, BF16 projections, and precomputed tables in eager and compiled execution on the RTX 5080. A fixed-input, fixed-noise action check compares each modification with the FP32 reference.
+
 
 \section{Results}
 
-\subsection{Baseline}
-\begin{table}[!h]
+\subsection{Stage profiling and execution overhead}
+\begin{table}[htbp]
 \input{table/profile_measured}
-\caption{Measured median latency in ms against the floor, for the workload in Methods. Stage rows come from eager 10-step inference. Ratio is measured latency divided by the floor; closer to 1 means closer to the hardware limit. Produced by \texttt{uv run python -m piquant.profile}.}
+\caption{Median latency in milliseconds and ratios to the modeled floor. Stage rows come from eager 10-step inference. Each median is computed separately, so rows can differ from their sum.}
 \label{tab:profile}
 \end{table}
 
-The measurements in Table~\ref{tab:profile} match the roofline's predictions on both GPUs. The compiled model runs at 1.5 to 1.6 times its floor. The language-model prefix stays within 1.6 times its floor even in eager mode, as expected for a compute-bound stage, and the vision encoder runs at 2.2 to 2.6 times its TF32 floor. Each eager denoising step, by contrast, runs about 16 times its floor on both cards, which points to launch overhead rather than memory traffic, so quantizing its weights cannot close that gap.
+The language prefix is within $1.6\times$ of its modeled floor on both GPUs, while a single eager denoising step is $16.2$--$16.7\times$ above the idealized expert floor (Table~\ref{tab:profile}). Eager totals are similar on the two systems despite a 33\% difference in their modeled floors. Compilation reduces median total latency by $2.30\times$ on the RTX 3090 Ti and $3.13\times$ on the RTX 5080. On the 3090 Ti the compiled total is already below the sum of the eager vision and prefix medians (117.7 ms). The profiler exposes only the compiled total, so the stage-level contributions to this gain remain unresolved.
 
-Eager mode is limited by something other than the GPU. Eager totals are almost the same on the two GPUs even though their floors differ by 33\%, and eager denoising, the largest measured stage, is faster on the RTX 3090 Ti than on the RTX 5080. Compiled totals, by contrast, differ by 1.42 times, close to the 1.33 times gap between the floors. This points to host-side kernel-launch overhead in eager mode.
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+RTX 3090 execution mode & Median (ms) $\downarrow$ & p90 (ms) $\downarrow$ \\
+\midrule
+Eager & 323.19 & 325.33 \\
+Standalone graph replay & 173.76 & 174.63 \\
+\midrule
+Compiled, \texttt{max-autotune-no-cudagraphs} & 135.17 & 136.41 \\
+Compiled, \texttt{max-autotune} & 130.20 & 130.96 \\
+\bottomrule
+\end{tabular}
+\caption{Warm action-chunk latency. Compare rows within each pair.}
+\label{tab:graph}
+\end{table}
 
-Compilation removes most of that overhead. On the RTX 3090 Ti it cuts median 10-step latency from 264.3 to 114.7 ms, a $2.30\times$ speedup, or about 8.7 action chunks per second. The gain is not confined to denoising: the compiled total is lower than the eager vision encoder and language-model prefix combined (117.7 ms), so compilation also speeds up the compute-bound stages. The compiled profiler reports only the total, so we cannot split the improvement by stage.
+Standalone graph replay reduces eager median latency by 46.2\% with identical actions for the paired fixture. Replaying the recorded CUDA operations reduces repeated CPU dispatch and supports launch overhead as a contributor to the eager gap. The compiled mode with CUDA Graphs enabled is 3.7\% faster than the mode that disables them (Table~\ref{tab:graph}). The latter comparison measures the two compiler modes as configured. We did not inspect which compiled regions were captured.
 
+\subsection{Closed-loop task success}
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{llrr}
+\toprule
+Arithmetic & Quantized component & Spatial $\uparrow$ & Object $\uparrow$ \\
+\midrule
+BF16 & Reference & 98/100 & 100/100 \\
+Simulated W8A8 & Language prefix & 99/100 & -- \\
+Simulated W8A8 & Action expert & 97/100 & 100/100 \\
+Simulated W4A8 & Language prefix & 98/100 & -- \\
+Simulated W4A8 & Action expert & 99/100 & -- \\
+Fused INT8 W8A8 & Language prefix & 99/100 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Successful episodes out of 100 per condition. Dashes denote unevaluated combinations. Spatial ran on an A10 and Object on an RTX 3090.}
+\label{tab:success}
+\end{table}
+
+Every evaluated Spatial variant finishes within one success of BF16, and simulated action-expert W8A8 matches BF16 on Object (Table~\ref{tab:success}). The actual fused INT8 prefix also scores 99/100 on Spatial. The aggregate counts conceal some task-level variation. For example, on Spatial task 5 the BF16 reference succeeds in 9/10 episodes and simulated action-expert W8A8 succeeds in 7/10. These near-ceiling results describe one evaluation seed and ten tasks per suite. They leave small changes and statistical equivalence unresolved. We evaluated components separately, so the results cannot establish tolerance when both components use low precision.
+
+\subsection{Real W8A8 latency}
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+RTX 3090 gate projection & Median (ms) $\downarrow$ & p90 (ms) $\downarrow$ \\
+\midrule
+BF16 & 1.075 & 1.174 \\
+INT8 matrix multiplication, prequantized & 0.359 & 0.382 \\
+W8A8, separate rescaling & 1.121 & 1.145 \\
+W8A8, fused output rescaling & 0.862 & 0.919 \\
+\bottomrule
+\end{tabular}
+\caption{One synthetic Gemma gate projection. Both complete W8A8 paths include activation quantization and return BF16 outputs.}
+\label{tab:gemm}
+\end{table}
+
+In the first gate-projection benchmark, unfused W8A8 reduces median latency by 2.2\% (1.172 to 1.147 ms). In the subsequent comparison (Table~\ref{tab:gemm}), prequantized INT8 matrix multiplication is about $3.0\times$ as fast as the BF16 projection on the fixture, but including input quantization and separate output rescaling raises the median to 1.121 ms. The fused path uses a Triton integer matrix multiplication with rescaling in the same kernel. It lowers the median to 0.862 ms, a 19.8\% reduction from BF16, and matches the unfused W8A8 output exactly on this fixture.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+RTX 3090 paired benchmark
+ & \multicolumn{2}{c}{BF16 (ms)} & \multicolumn{2}{c}{Fused W8A8 (ms)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Timed region & Median $\downarrow$ & p90 $\downarrow$ & Median $\downarrow$ & p90 $\downarrow$ \\
+\midrule
+Eager full policy, first run & 507.94 & 511.42 & 513.15 & 517.12 \\
+Eager full policy, instrumented repeat & 422.34 & 426.50 & 427.57 & 430.62 \\
+Eager language prefix, instrumented repeat & 82.07 & 82.47 & 87.63 & 88.02 \\
+\midrule
+Compiled full policy (\texttt{max-autotune}) & 130.69 & 131.26 & 109.04 & 109.38 \\
+\bottomrule
+\end{tabular}
+\caption{Real fused INT8 in 126 language-prefix projections of the pretrained checkpoint on an RTX 3090. Variants share identical inputs and noise within each run; both compiled runs emit \texttt{cudaGraphLaunch} events.}
+\label{tab:fused-policy}
+\end{table}
+
+In eager mode, the first policy run shows a 1.0\% median slowdown and the instrumented repeat shows a 1.2\% policy slowdown and a 6.8\% language-prefix slowdown (Table~\ref{tab:fused-policy}). Because eager baselines vary across runs, comparisons are within each run; timing the prefix directly shows that the isolated gain disappears inside the modified stage under eager execution. Under \texttt{torch.compile} (\texttt{max-autotune}) on the same RTX 3090, however, the exact same 126 fused W8A8 projections cut median full-policy latency from 130.69 to 109.04 ms, a 16.6\% reduction (1.20$\times$ speedup). Both compiled variants emit \texttt{cudaGraphLaunch} events, and the compiled action difference relative to BF16 (0.0230 max, 0.0064 mean) matches the eager fused W8A8 difference (0.0225 max, 0.0064 mean).
+
+\subsection{Precomputing timestep-conditioned normalization}
+
+Separate from quantization, we also test precomputing the action expert's fixed-timestep normalization layers, which otherwise read 466 MB of FP32 weights on each denoising step. On the RTX 5080, compiled median latency over 30 calls is 80.66 ms with the original FP32 adaptive RMS normalization projections, 81.21 ms with those projections cast to BF16, and 77.61 ms when their outputs are precomputed for the fixed 10-step schedule. Precomputation reduces the compiled median by 3.8\%. In eager mode, per-step latency stays near 14 ms because launch overhead still dominates, while in closed-loop LIBERO-Spatial evaluation on an A10 (eager, 100 episodes, seed 1000) precomputation scores 98/100, matching the BF16 reference (Table~\ref{tab:success}). The timing run is recorded in the \href{https://github.com/TheBoyRoy05/PiQuant/pull/12\#pullrequestreview-5930671709}{implementation review}.
+
+\newpage
 \section{Discussion}
 
-These measurements set up next quarter's work. Compiled, the model runs within 1.6 times its floor, about 43 ms above it on the RTX 3090 Ti, so lowering the floor itself is the largest remaining lever. With the vision encoder at its TF32 floor, the compute-bound vision encoder and language model hold 63.35 of the 71.95 ms floor, so quantizing their activations to 8 bits is the largest lever, and it is what we test next.
+The roofline identifies the language prefix as a candidate for higher-throughput arithmetic. The measured projection confirms that output rescaling can be folded into the INT8 multiplication while reducing latency for one large shape. The full prefix has several projection shapes, and dynamic input quantization still runs before each projection. Our stage timing establishes where the gain disappears. Attribution among activation quantization, matrix multiplication efficiency by shape, kernel launches, and intermediate traffic requires a kernel-level profile of the full prefix.
 
-Profiling also points to three reductions that need no quantization. First, LeRobot keeps the whole vision path in FP32 to avoid an optimizer dtype error during training; running it in BF16 for inference would halve the vision encoder's floor on the RTX 3090 Ti from 16.40 to 8.20 ms, about the size of the whole 10-step denoising floor. Second, the action expert reads 623 MB of BF16 weights and another 466 MB of FP32 weights on every denoising step. The FP32 weights belong to the timestep-conditioned normalization layers described in the literature review, which LeRobot keeps in FP32 because their names match its list of normalization parameters. They take only the flow timestep as input, and the timestep schedule is fixed, so their outputs could be computed once ahead of time. Third, LeRobot encodes the checkpoint's empty third camera slot; skipping it would shrink the prefix from 968 to 712 tokens, if task success holds.
+The eager slowdown is directionally consistent with VLAQuantBench's real-kernel results on OpenVLA-OFT and LoopQ's batch-size-one $\pi_{0.5}$ timings \citep{bukhari2026loopq}, despite differences in model, hardware, and quantizer. Our compiled RTX 3090 comparison shows that this slowdown is not inherent to the INT8 math: once \texttt{torch.compile} and CUDA Graphs fuse dynamic activation quantization and remove eager dispatch overhead, the same 126 fused W8A8 projections deliver a 16.6\% full-policy speedup over compiled BF16. Peak memory savings, closed-loop evaluation under compiled execution, and real W4A8 kernels remain open.
 
-% \section{Conclusion}
+On top of the checkpoint's default compiled baseline, precomputing fixed-timestep normalization saves another 3.8\% on the RTX 5080 while matching BF16 task success on LIBERO-Spatial. Looking ahead, a shape-resolved prefix profile could guide a mixed BF16 and INT8 dispatch strategy, keeping INT8 where the complete projection is faster. Candidate changes should be compared against the compiled BF16 baseline with CUDA Graphs enabled on the same GPU and evaluated with fresh observations in closed loop. Multiple seeds, perturbed benchmarks such as LIBERO-plus \citep{bukhari2026loopq}, and joint component quantization would test whether the near-baseline success counts generalize.
+
+\section{Conclusion}
+
+For this $\pi_{0.5}$ checkpoint, low-precision projections retained high observed LIBERO task success in the tested component scopes. A fused INT8 projection cut latency by 19.8\% on a representative gate shape; applying it across all 126 language-prefix projections slowed eager prefix execution by 6.8\% (1.2\% on the full eager policy), but reduced compiled full-policy latency on the same RTX 3090 by 16.6\% (130.69 to 109.04 ms, 1.20$\times$ faster) with CUDA Graphs enabled. Precomputing fixed-timestep normalization provides a modest additional speedup on top of the compiled baseline without hurting LIBERO-Spatial accuracy. The results establish that low-bit quantization can yield real end-to-end speedups on consumer GPUs once compilation removes eager overhead, and provide a baseline for extending real low-bit kernels to the remaining stages.
 
 \newpage
 
@@ -132,6 +239,7 @@ Profiling also points to three reductions that need no quantization. First, LeRo
 \bibliography{reference}
 \bibliographystyle{style/dsc180bibstyle}
 
+\newpage
 \appendix
 \section{AI Use}
 
@@ -139,11 +247,11 @@ We used AI assistants throughout the project, and a person owns every result. Th
 
 \paragraph{Research.} Assistants helped us find and summarize papers on VLA inference and quantization, and look up GPU specifications such as peak tensor-core throughput and memory bandwidth. A person checked every number we report against the paper, the vendor specification or our own measurement before it went into the code or the report.
 
-\paragraph{Code.} Assistants wrote first drafts of the roofline model, the per-stage profiler, the LIBERO evaluation scripts, the NRP job files and the unit tests. We read and revised each draft, and we test the code in three ways. The unit tests run with \texttt{uv run pytest} before every review. One test checks that our roofline reproduces a published $\pi_0$ roofline on an RTX 4090 to within 5\%. We also compare the roofline's floors against latencies we measured ourselves on two GPUs.
+\paragraph{Code.} Assistants wrote first drafts of the roofline model, the per-stage profiler, the LIBERO evaluation scripts, the NRP job files, and the unit tests. We read and revised each draft, and we test the code in three ways. The unit tests run with \texttt{uv run pytest} before every review. One test checks that our roofline reproduces a published $\pi_0$ roofline on an RTX 4090 to within 5\%. We also compare the roofline's floors against latencies we measured ourselves on two GPUs.
 
-\paragraph{Report.} Assistants drafted the first version of each section from our notes, results and outline. We then revised every section ourselves, checking each claim against our data and rewriting passages that were unclear or went further than the data supports.
+\paragraph{Report.} Assistants drafted the first version of each section from our notes, results, and outline. The project team is responsible for verifying the claims and wording before submission.
 
-\paragraph{Review.} Every pull request into \texttt{main} needs an approval from at least one other teammate before it merges, and a new push after approval needs a fresh approval. At least two of us have therefore read every change to the code and the report. Our contributing guide applies the same rule to work an assistant produced, and the person who ran the assistant owns the result.
+\paragraph{Review.} Every pull request into \texttt{main} needs an approval from at least one other teammate before it merges, and a new push after approval needs a fresh approval. This gives each change a second reader before it enters the shared submission. Our contributing guide applies the same rule to work an assistant produced, and the person who ran the assistant owns the result.
 
 \paragraph{Prompts.} We worked with assistants in long, interactive sessions, so this appendix describes what we asked, and \texttt{AI\_USE.md} in the code repository records prompts verbatim. Most prompts fell into a few kinds: questions about a paper or a concept; requests to write or fix a script or test; questions about our own results, such as how promising quantization looks given the measured floors; and review requests on a draft, such as what to improve in a section or whether a sentence is supported by the data.
 

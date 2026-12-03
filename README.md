@@ -46,6 +46,29 @@ uv run python -m piquant.profile --output outputs/profile.json  # keep every cal
 uv run python -m piquant.profile --adarms precomputed           # adaRMS layers as per-step tables (or bf16)
 ```
 
+### Reproducing Q1 Report Benchmarks
+
+Archived evaluation JSONs, per-call timings, and standalone experiment scripts live under `report/results/` (`2026-11-26/`, `2026-11-28/`, and `2026-12-03/`):
+
+- **Baseline LIBERO eval** (change `--env.task` to `libero_object` for Object):
+  ```bash
+  MUJOCO_GL=egl uv run lerobot-eval \
+    --policy.path=lerobot/pi05_libero_finetuned \
+    --policy.compile_model=false --policy.n_action_steps=10 \
+    --env.type=libero --env.task=libero_spatial \
+    --eval.batch_size=1 --eval.n_episodes=10 --seed=1000
+  ```
+- **Quantized and precomputed LIBERO evals:** Pass the same flags to `report/results/2026-11-28/w4a8-spatial-evaluate.py` (with `PIQUANT_W8A8_TARGET=prefix|expert`), `report/results/2026-11-28/fused-spatial-evaluate.py`, or `report/results/2026-12-03/adarms-spatial-evaluate.py`.
+- **INT8 projection, prefix, and policy latency benchmarks** (pass an output JSON path):
+  ```bash
+  uv run python report/results/2026-11-26/prefix-int8.py projection.json
+  uv run python report/results/2026-11-26/prefix-fused-benchmark.py fused.json
+  uv run python report/results/2026-11-28/benchmark.py policy.json
+  uv run python report/results/2026-11-28/fused-stage-benchmark.py stages.json
+  uv run python report/results/2026-12-03/compiled-w8a8.py bf16 compiled-bf16.json
+  uv run python report/results/2026-12-03/compiled-w8a8.py w8a8 compiled-w8a8.json
+  ```
+
 ## Demo
 
 Two Pi0.5 rollouts on LIBERO-Spatial from our first baseline evaluation, played back in real time. On the left, the policy places the bowl on the plate in 3.9 s. On the right, it runs out the 280-step limit without completing the task.
