@@ -84,3 +84,24 @@
 		 - Identify your pods (careful not to quit anyone else's)
 		 - Use `kubectl delete pod <username> -n ucsd-ubellur-ugcapstone-d38` to release the compute resources
 		 - Verify the pod is gone by using `kubectl get pods -n ucsd-ubellur-ugcapstone-d38` again
+
+## Running our LIBERO evaluation job
+
+`k8s/eval-libero.yaml` runs `scripts/nrp_eval.sh`, which evaluates one LIBERO suite with `scripts/eval_libero.sh` and copies the outputs to our volume `piquant-data`.
+
+1. Once per namespace, create the volume and the Hugging Face token secret. The token needs access to the gated [`google/paligemma-3b-pt-224`](https://huggingface.co/google/paligemma-3b-pt-224) repo, whose tokenizer Pi0.5 loads. `read -s` keeps the token out of your shell history:
+	```
+	kubectl apply -f k8s/pvc.yaml
+	read -s HF_TOKEN
+	kubectl -n ucsd-ubellur-ugcapstone-d38 create secret generic hf-token --from-literal=token="$HF_TOKEN"
+	```
+2. Set `SUITE`, `EPISODES` and `GIT_REF` in `k8s/eval-libero.yaml`. The job passes `GIT_REF` to `git clone --branch`, which takes a branch or a tag but not a commit, so tag the commit a report run uses.
+3. Start the job and follow its log. Delete any earlier job of the same name first:
+	```
+	kubectl apply -f k8s/eval-libero.yaml
+	kubectl -n ucsd-ubellur-ugcapstone-d38 logs -f job/eval-libero
+	```
+4. The results land in `/data/results/<suite>-<UTC time>/` on the volume. Copy them out with the data shell from step 4 above, then delete the job:
+	```
+	kubectl -n ucsd-ubellur-ugcapstone-d38 delete job eval-libero
+	```
