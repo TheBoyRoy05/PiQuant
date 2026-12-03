@@ -23,12 +23,16 @@ POLICY = "lerobot/pi05_libero_finetuned"
 # LeRobot's pi0.5 sets "high" (TF32) when it compiles, so eager uses it too to time the same math as lerobot-eval.
 MATMUL_PRECISION = "high"
 GRAPH_SEED = 0
+# torch.compile's modes. The checkpoint ships max-autotune, which also captures CUDA Graphs;
+# max-autotune-no-cudagraphs keeps the fused kernels but launches them from Python.
+COMPILE_MODES = ("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs")
 
 
 @dataclass(frozen=True)
 class _Run:
     device: str
     compiled: bool
+    compile_mode: str | None  # torch.compile's mode, None in eager
     adarms: AdarmsMode
     steps: int
     prefix: Prefix
@@ -47,7 +51,7 @@ def main() -> None:
 
     console = Console()
     torch.set_float32_matmul_precision(MATMUL_PRECISION)
-    policy = _load_policy(args.policy, args.steps, args.compile)
+    policy = _load_policy(args.policy, args.steps, args.compile, args.compile_mode)
 
     if args.cuda_graph:
         _profile_cuda_graph(args, policy, console)
@@ -60,6 +64,7 @@ def main() -> None:
     run = _Run(
         device=torch.cuda.get_device_name(),
         compiled=args.compile,
+        compile_mode=config.compile_mode if args.compile else None,
         adarms=args.adarms,
         steps=config.num_inference_steps,
         prefix=prefix or Prefix.from_config(config),
@@ -133,7 +138,7 @@ def _prepare_measurement(
     return batch, action_diff
 
 
-def _parse_args() -> argparse.Namespace:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", default=POLICY)
     parser.add_argument("--steps", type=int, help="denoising steps (default: the checkpoint's)")
@@ -142,6 +147,9 @@ def _parse_args() -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compile", action="store_true", help="keep the checkpoint's torch.compile; total only")
     mode.add_argument("--cuda-graph", action="store_true", help="compare eager and standalone CUDA Graph replay")
+    parser.add_argument(
+        "--compile-mode", choices=COMPILE_MODES, help="torch.compile mode for --compile (default: the checkpoint's)"
+    )
     parser.add_argument("--gpu", choices=sorted(GPUS), help="roofline GPU to compare against (default: detected)")
     parser.add_argument("--output", type=Path, help="write every call's stage timings as JSON")
     parser.add_argument(
@@ -150,7 +158,10 @@ def _parse_args() -> argparse.Namespace:
         default="fp32",
         help="the action expert's adaRMS layers: as stored (fp32), cast to bf16, or precomputed per step",
     )
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.compile_mode and not args.compile:
+        parser.error("--compile-mode needs --compile")
+    return args
 
 
 def _positive_int(text: str) -> int:
@@ -160,12 +171,14 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def _load_policy(path: str, steps: int | None, compile_model: bool) -> PI05Policy:
+def _load_policy(path: str, steps: int | None, compile_model: bool, compile_mode: str | None = None) -> PI05Policy:
     config = PreTrainedConfig.from_pretrained(path)
     config.compile_model = compile_model  # the checkpoint enables torch.compile; its compiled graph hides the stages
     config.device = "cuda"
     if steps is not None:
         config.num_inference_steps = steps
+    if compile_mode is not None:
+        config.compile_mode = compile_mode  # LeRobot passes it to torch.compile when it builds the model
     return PI05Policy.from_pretrained(path, config=config).eval()
 
 
@@ -273,8 +286,9 @@ def _print_report(
     if not run.compiled:
         console.print("Vision encoder = SigLIP on every image. Other = preprocessing, masks and Euler updates.")
 
+    mode = f"{run.mode} {run.compile_mode}" if run.compile_mode else run.mode
     title = (
-        f"{run.device}, {run.steps} denoising steps, {run.mode}, adaRMS {run.adarms}, {MATMUL_PRECISION} matmul, "
+        f"{run.device}, {run.steps} denoising steps, {mode}, adaRMS {run.adarms}, {MATMUL_PRECISION} matmul, "
         f"per call over {len(run.calls)} calls (ms)"
     )
     if floor:
@@ -334,6 +348,7 @@ def _write_record(path: Path, policy: str, run: _Run, floor: dict[str, float] | 
         "device": run.device,
         "policy": policy,
         "mode": run.mode,
+        "compile_mode": run.compile_mode,
         "adarms": run.adarms,
         "action_diff": run.action_diff._asdict() if run.action_diff else None,
         "denoising_steps": run.steps,
