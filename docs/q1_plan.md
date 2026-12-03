@@ -8,7 +8,7 @@ Quantize the stage of π0.5 that the roofline says W8A8 can speed up, and show t
 
 **Scope: W8A8 in the LLM prefix's 126 attention and MLP linears.** The roofline picks it:
 
-- The prefix is the largest compute-bound stage, 46.95 of the 71.95 ms BF16 floor on the RTX 3090 Ti at 10 denoising steps.
+- The prefix is the largest compute-bound stage, 46.95 of the 63.8 ms BF16 floor on the RTX 3090 Ti at 10 denoising steps (the report's Table 1). Table 2's 71.95 ms is a different floor, with the vision encoder in TF32 as the checkpoint runs it.
 - 8-bit activations move its matrix multiplies onto INT8 tensor cores, which cuts its floor to 12.96 ms. Weight-only formats leave that floor unchanged.
 - The action expert is memory-bound in the roofline and launch-bound in practice, so W8A8 cannot speed it up.
 - The vision encoder is also compute-bound, but it is smaller, and LeRobot stores it in FP32, so it is left for Q2.
@@ -243,7 +243,7 @@ The boxes track PR #17's draft: `[x]` is done there, `[ ]` is still to do. Items
 
 ### Introduction
 
-- [ ] State the scope decision and its roofline reason: the prefix is the largest compute-bound stage, 46.95 of the 71.95 ms floor, and W8A8 cuts it to 12.96 ms. Say why the vision encoder and action expert are left out.
+- [ ] State the scope decision and its roofline reason: the prefix is the largest compute-bound stage, 46.95 of Table 1's 63.8 ms BF16 floor, and W8A8 cuts it to 12.96 ms. Say why the vision encoder and action expert are left out.
 - [ ] A contributions list of three or four bullets.
 
 ### Literature review
