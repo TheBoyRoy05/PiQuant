@@ -24,11 +24,22 @@ uv sync
 
 ## Run
 
-Evaluate Pi0.5 on one LIBERO suite (default `libero_spatial`, 10 episodes per task):
+Evaluate Pi0.5 on one LIBERO suite (default `libero_spatial`, 10 episodes per task). The run also writes the token counts the model sees to `outputs/token_counts.json`:
 
 ```bash
 scripts/eval_libero.sh libero_spatial 10
 ```
+
+Evaluate simulated W8A8 in the Pi0.5 action expert's attention and MLP linears:
+
+```bash
+MUJOCO_GL=egl uv run python -m piquant.w8a8 \
+  --policy.path=lerobot/pi05_libero_finetuned --policy.compile_model=false --policy.n_action_steps=10 \
+  --env.type=libero --env.task=libero_spatial --eval.batch_size=1 --eval.n_episodes=10
+```
+
+Set `PIQUANT_W8A8_TARGET=prefix` to quantize only the language-model prefix's attention and MLP
+linears. Both variants use floating-point kernels to measure the accuracy impact of INT8 rounding.
 
 Print the latency floor of each Pi0.5 stage on each GPU and format (runs on CPU):
 
@@ -42,9 +53,14 @@ Measure the latency of each Pi0.5 stage on this GPU, next to its roofline floor 
 uv run python -m piquant.profile                                # eager, per-stage breakdown
 uv run python -m piquant.profile --steps 2                      # fewer denoising steps
 uv run python -m piquant.profile --compile                      # the checkpoint's torch.compile, total only
+uv run python -m piquant.profile --cuda-graph --warmup 10 --iters 100 --output outputs/graph.json
 uv run python -m piquant.profile --output outputs/profile.json  # keep every call's timings
 uv run python -m piquant.profile --adarms precomputed           # adaRMS layers as per-step tables (or bf16)
 ```
+
+The paired CUDA Graph run checks action parity with fixed inputs and noise before measuring warm
+policy-call latency on the same GPU. Inputs are already on the device. The graph prepares LeRobot's
+literal masks and timestep tensors during warmup so capture can reuse them.
 
 ### Reproducing Q1 Report Benchmarks
 
