@@ -1,0 +1,68 @@
+% !TEX TS-program = xelatex
+% !BIB TS-program = bibtex
+\documentclass[12pt,letterpaper]{article}
+\usepackage{../report/style/dsc180reportstyle}
+
+\title{PiQuant: Full-Pipeline Low-Bit Inference for $\pi_{0.5}$ on Consumer GPUs \\ \large Quarter 2 Capstone Project Proposal (Group D38)}
+
+\author{Issac Roy \\
+  {\tt iroy@ucsd.edu} \\\And
+  Yash Tandon \\
+  {\tt ytandon@ucsd.edu} \\\And
+  Anirudh Annabathula \\
+  {\tt vannabathula@ucsd.edu} \\\And
+  Zhijian Liu (Mentor) \\
+  {\tt zhl209@ucsd.edu} \\}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+Code: \url{https://github.com/TheBoyRoy05/PiQuant}
+\end{center}
+
+\section{Context}
+
+Vision-language-action (VLA) models let a single neural network take live camera images and a plain-English instruction (such as ``pick up the black bowl and place it on the plate'') and output continuous robot motor commands. $\pi_{0.5}$ \citep{intelligence2025pi05}, building on $\pi_0$ \citep{black2024pi0}, runs in three stages: a SigLIP vision encoder converts camera frames into image tokens, a Gemma-2B language model reads the image and prompt tokens to build a key-value cache (the prefix), and a smaller flow-matching action expert runs 10 denoising steps against that cache to produce a 50-action chunk.
+
+Because a robot interacts with a changing physical scene, inference latency directly limits how often the policy can replan. On consumer GPUs, compiled BF16 inference for $\pi_{0.5}$ takes 81--131 ms per action chunk (8--12 Hz), and the checkpoint requires roughly 14.5 GB of memory. Post-training quantization (representing weights and activations with 8-bit or 4-bit integers instead of 16-bit floats) is a natural way to shrink memory traffic and unlock faster integer tensor-core throughput. Yet recent closed-loop studies, including VLAQuantBench \citep{xu2026vlaquantbench} and LoopQ \citep{bukhari2026loopq}, show that quantized VLAs often run \emph{slower} than 16-bit baselines at batch size one due to quantization and kernel-launch overhead, and that standard LIBERO benchmarks can hide accuracy drops revealed under perturbed conditions such as LIBERO-plus.
+
+In Quarter 1, we built a stage-level roofline model of $\pi_{0.5}$ and measured per-stage latency and quantization sensitivity on consumer GPUs (RTX 3090, RTX 3090 Ti, and RTX 5080). Four findings anchor our Quarter 2 direction:
+
+\newpage
+\begin{itemize}
+    \item \textbf{Resource split:} The vision encoder and language prefix are compute-bound (86\% of the 10-step BF16 floor), while the BF16 action expert is memory-bandwidth-bound, agreeing with prior profiling \citep{ma2025realtime,jiang2026vlaperf}.
+    \item \textbf{Accuracy headroom:} Simple symmetric round-to-nearest W8A8 and W4A8 applied separately to either the language prefix or the action expert stayed within one success of the 98/100 BF16 baseline on LIBERO-Spatial; real fused INT8 W8A8 on the prefix scored 99/100.
+    \item \textbf{Compilation unlocks real INT8 speedups on two consumer GPUs:} Applying our fused Triton W8A8 kernel to all 126 language-prefix projections slowed eager execution on an RTX 3090 by 1.2\% (+6.8\% on the prefix), matching prior negative results. Under \texttt{torch.compile} (\texttt{max-autotune}) with CUDA Graphs enabled (\texttt{cudaGraphLaunch} confirmed on all variants), however, the exact same 126 projections cut full-policy latency by \textbf{16.6\%} on an RTX 3090 (130.69 to 109.04 ms, 1.20$\times$ faster) and by \textbf{18.0\%} on an RTX 5080 (80.88 to 66.30 ms, 1.22$\times$ faster). Unlike LoopQ's H100 measurements (where INT8 peaks at 2$\times$ BF16), consumer GeForce cards peak at 4$\times$ BF16 with FP32 accumulation, giving compiled INT8 substantially more headroom.
+    \item \textbf{Free normalization speedup:} Separate from quantization, precomputing the action expert's fixed-timestep adaptive RMS normalization layers (466 MB of FP32 weights per step) reduced compiled RTX 5080 latency by 3.8\%; in eager execution it is bit-identical to the original and reproduces 98/100 LIBERO-Spatial success episode for episode.
+\end{itemize}
+
+\section{Problem Statement}
+
+Quarter 1 proved that a single real low-bit stage (fused W8A8 on the language prefix) beats compiled BF16 with CUDA Graphs on two consumer GPUs (RTX 3090 and RTX 5080). However, the other two stages remain in full precision, the prefix still quantizes shared inputs redundantly and applies INT8 uniformly across every projection shape, and closed-loop accuracy has only been checked under eager execution on a single seed of standard LIBERO.
+
+\paragraph{Research question.} How much end-to-end wall-clock latency and peak VRAM can a \emph{full-pipeline}, stage-appropriate low-bit runtime save for $\pi_{0.5}$ over compiled BF16 with CUDA Graphs on consumer GPUs, while preserving closed-loop manipulation success on both standard LIBERO and perturbed LIBERO-plus tasks?
+
+\newpage
+\paragraph{How Quarter 2 differs from Quarter 1.} Rather than isolating one component at a time in eager mode, Quarter 2 designs, compiles, and jointly evaluates real low-bit kernels across the entire $\pi_{0.5}$ pipeline:
+\begin{enumerate}
+    \item \textbf{Prefix kernel and dispatch optimization:} Profile all 126 language-prefix projections under \texttt{torch.compile} by shape, share dynamic INT8 activation quantization across projections that read the same input (Q/K/V and gate/up pairs), and dispatch INT8 selectively only where it beats compiled BF16.
+    \item \textbf{Action-expert and vision-encoder low-bit kernels:} Implement real low-bit kernels matched to each stage's bottleneck: weight-compressed W4A16/W4A8 (combined with precomputed adaRMS) for the memory-bound action expert, and fused W8A8 for the compute-bound SigLIP vision encoder. Integrate all three stages jointly under \texttt{torch.compile} and CUDA Graphs.
+    \item \textbf{Rigorous closed-loop and cross-GPU evaluation:} Measure compiled end-to-end latency, per-stage breakdown, and peak VRAM against compiled BF16 on multiple consumer GPUs (RTX 3090, RTX 3090 Ti, and RTX 5080). Verify paired closed-loop success under \emph{compiled} execution across all four LIBERO suites (Spatial, Object, Goal, Long) and perturbed LIBERO-plus tasks with multiple seeds; if standard RTN degrades under joint quantization or LIBERO-plus, test lightweight mitigation (mixed precision or scale calibration) only where needed.
+\end{enumerate}
+
+\paragraph{Model, data, and hardware scope.} We evaluate the same pretrained checkpoint, \newline\texttt{lerobot/pi05\_libero\_finetuned} ($\sim$14.5 GB), through Hugging Face LeRobot \citep{cadene2024lerobot} on the simulated LIBERO benchmark \citep{liu2023libero} and LIBERO-plus perturbations at batch size one with 10-step replanning. No new training data or model retraining is required. All experiments run on hardware already available to the team (an RTX 3090 Ti with 24 GB, an RTX 5080 with 16 GB, and consumer GPUs on the NRP cluster such as RTX 3090 and A10) without depending on unconfirmed A100 access.
+
+\section{Primary Output}
+
+The project delivers two tightly coupled artifacts:
+\begin{itemize}
+    \item \textbf{Open-source \texttt{piquant} low-bit inference package:} A reproducible, tested Python/Triton library integrated with LeRobot's $\pi_{0.5}$ implementation, providing compiled full-pipeline W8A8/W4A8/W4A16 kernels, shared activation quantization, shape-selective dispatch, precomputed adaRMS, and one-command scripts to reproduce every latency, VRAM, and closed-loop table and figure.
+    \item \textbf{Final research paper and benchmark report:} A complete technical paper (for DSC 180B, and targeting an ICML 2027 submission if full-pipeline compiled latency and paired closed-loop LIBERO-plus results land cleanly in early January) presenting the stage-aware design, shape-level kernel attribution, joint quantization ablations, peak memory savings, and multi-seed closed-loop evaluation across consumer GPUs.
+\end{itemize}
+
+\makereference
+\bibliography{reference}
+\bibliographystyle{../report/style/dsc180bibstyle}
+
+\end{document}

@@ -1,0 +1,79 @@
+% !TEX TS-program = xelatex
+\documentclass[9pt,letterpaper,landscape]{article}
+\usepackage[margin=0.45in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{hyperref}
+\usepackage[no-math]{fontspec}
+\setmainfont{XCharter}
+\setsansfont{Arial}
+\setmonofont[Scale=0.9]{Fira Code}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries PiQuant: Quarter 2 Initial Plan and 7-Week Schedule}\\[3pt]
+{\normalsize DSC 180A/B Group D38: Issac Roy, Anirudh Annabathula, Yash Tandon \quad|\quad Mentor: Zhijian Liu}\\[2pt]
+{\small Initial plan, subject to adjustment as experimental results come in. Target workload: $\sim$11 hours/person/week, with one non-repeating deliverable per person per week.}
+\end{center}
+
+\vspace{6pt}
+
+\begin{tabularx}{\textwidth}{>{\bfseries}p{0.75in} X X X >{\raggedright\arraybackslash}p{1.45in}}
+\toprule
+Week & \textbf{Issac Roy} (Kernels \& Compiler) & \textbf{Anirudh Annabathula} (Action Expert \& RTX 5080) & \textbf{Yash Tandon} (Closed-Loop Eval \& RTX 3090 Ti) & \textbf{Milestone} \\
+\midrule
+Week 1 \newline {\footnotesize Jan 4--10} &
+Profile compiled prefix projections by shape and prototype shared activation quantization. &
+Implement initial low-bit action-expert path with precomputed adaRMS and check parity. &
+Set up compiled 4-suite LIBERO harness on NRP and log BF16 baselines. &
+Compiled baselines and prefix shape profile; ICML go/no-go check. \\
+\midrule
+Week 2 \newline {\footnotesize Jan 11--17} &
+Add shape-selective prefix dispatch and W8A8 vision-encoder prototype. &
+Benchmark compiled action-expert latency and peak VRAM on RTX 5080. &
+Add LIBERO-plus perturbed suite and run prefix-only W8A8 closed-loop checks. &
+All stages prototyped; optional ICML abstract due Jan 14. \\
+\midrule
+Week 3 \newline {\footnotesize Jan 18--24} &
+Combine vision, prefix, and action expert under \texttt{torch.compile} and CUDA Graphs. &
+Measure full-pipeline compiled latency and VRAM on RTX 5080 (2-step and 10-step). &
+Run full-pipeline compiled accuracy sweep on LIBERO and LIBERO-plus. &
+First joint readout; optional ICML paper due Jan 22. \\
+\midrule
+Week 4 \newline {\footnotesize Jan 25--31} &
+Tune or fall back sensitive layers if joint quantization regresses on LIBERO-plus. &
+Profile compiled kernel and memory bottlenecks on RTX 5080 against the roofline. &
+Replicate full-pipeline latency and VRAM benchmarks on RTX 3090 Ti. &
+Cross-GPU results and accuracy recovery complete. \\
+\midrule
+Week 5 \newline {\footnotesize Feb 1--7} &
+Finalize clean \texttt{piquant} API, CLI flags, and unit tests on \texttt{main}. &
+Run component ablation matrix and archive structured timing and VRAM JSONs. &
+Run multi-seed closed-loop confirmation on LIBERO and LIBERO-plus for final config. &
+Code freeze and final data archived. \\
+\midrule
+Week 6 \newline {\footnotesize Feb 8--14} &
+Draft Methods, Kernel Design, and Discussion sections of the final paper. &
+Build roofline, latency, and VRAM figures and draft Systems Results section. &
+Build accuracy tables and failure analysis and draft Evaluation Results section. &
+Complete paper draft for mentor review. \\
+\midrule
+Week 7 \newline {\footnotesize Feb 15--21} &
+Incorporate mentor feedback, finalize paper PDF, and verify \texttt{README.md} reproduction. &
+Create BF16 vs.\ quantized demo clips and assemble poster and slide visuals. &
+Tag public GitHub release, archive logs, and finalize presentation deck. &
+Final paper, repo, poster, and talk delivered. \\
+\bottomrule
+\end{tabularx}
+
+\vspace{8pt}
+{\small\textbf{Scope and contingency:} Weekly tasks will adapt to intermediate findings (for example, shifting Week 4 effort between accuracy recovery and further kernel optimization depending on Week 3 LIBERO-plus outcomes). ICML 2027 (abstract Jan 14, paper Jan 22) is a stretch target gated on Week 1--2 results and mentor sign-off; regardless of that submission, Weeks 4--7 complete cross-GPU scaling, multi-seed evaluation, and the final DSC 180B deliverables. All runs use hardware already available to the team (RTX 3090 Ti, RTX 5080, and NRP RTX 3090/A10) with no unconfirmed A100 assumed.}
+
+\end{document}
