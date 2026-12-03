@@ -119,4 +119,4 @@ We used AI assistants to research papers and hardware specifications, to write s
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). To run on the NRP cluster, see [docs/nrp_kub_tutorial.md](docs/nrp_kub_tutorial.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the review rules and the course's code requirements. To run on the NRP cluster, see [docs/nrp_kub_tutorial.md](docs/nrp_kub_tutorial.md).

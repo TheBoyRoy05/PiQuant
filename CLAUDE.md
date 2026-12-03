@@ -1,1 +1,2 @@
-AGENTS.md
+@AGENTS.md
+@CONTRIBUTING.md
