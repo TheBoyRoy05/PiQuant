@@ -1,0 +1,77 @@
+{
+  "episodes_per_task": 10,
+  "seed": 1000,
+  "n_action_steps": 10,
+  "batch_size": 1,
+  "conditions": [
+    {
+      "name": "bf16",
+      "arithmetic": "BF16",
+      "component": "Reference",
+      "entry": "scripts/record_token_counts.py",
+      "records": {
+        "libero_spatial": "report/results/2026-11-26/bf16-spatial-eval.json",
+        "libero_object": "report/results/2026-11-26/bf16-object-eval.json"
+      }
+    },
+    {
+      "name": "sim-w8a8-prefix",
+      "arithmetic": "Simulated W8A8",
+      "component": "Language prefix",
+      "entry": "piquant.w8a8",
+      "env": {"PIQUANT_W8A8_TARGET": "prefix"},
+      "records": {
+        "libero_spatial": "report/results/2026-11-26/w8a8-prefix-spatial-eval.json"
+      }
+    },
+    {
+      "name": "sim-w8a8-expert",
+      "arithmetic": "Simulated W8A8",
+      "component": "Action expert",
+      "entry": "piquant.w8a8",
+      "env": {"PIQUANT_W8A8_TARGET": "expert"},
+      "records": {
+        "libero_spatial": "report/results/2026-11-26/w8a8-expert-spatial-eval.json",
+        "libero_object": "report/results/2026-11-26/w8a8-expert-object-eval.json"
+      }
+    },
+    {
+      "name": "sim-w4a8-prefix",
+      "arithmetic": "Simulated W4A8",
+      "component": "Language prefix",
+      "entry": "report/results/2026-11-28/w4a8-spatial-evaluate.py",
+      "env": {"PIQUANT_W8A8_TARGET": "prefix"},
+      "records": {
+        "libero_spatial": "report/results/2026-11-28/w4a8-prefix-spatial-eval.json"
+      }
+    },
+    {
+      "name": "sim-w4a8-expert",
+      "arithmetic": "Simulated W4A8",
+      "component": "Action expert",
+      "entry": "report/results/2026-11-28/w4a8-spatial-evaluate.py",
+      "env": {"PIQUANT_W8A8_TARGET": "expert"},
+      "records": {
+        "libero_spatial": "report/results/2026-11-28/w4a8-expert-spatial-eval.json"
+      }
+    },
+    {
+      "name": "fused-w8a8-prefix",
+      "arithmetic": "Fused INT8 W8A8",
+      "component": "Language prefix",
+      "entry": "report/results/2026-11-28/fused-spatial-evaluate.py",
+      "records": {
+        "libero_spatial": "report/results/2026-11-28/fused-spatial-eval.json"
+      }
+    },
+    {
+      "name": "adarms-precomputed",
+      "arithmetic": "Precomputed adaRMS",
+      "component": "Action expert",
+      "entry": "report/results/2026-12-03/adarms-spatial-evaluate.py",
+      "records": {
+        "libero_spatial": "report/results/2026-12-03/adarms-precomputed-spatial-eval.json"
+      }
+    }
+  ]
+}

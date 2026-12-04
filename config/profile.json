@@ -1,0 +1,7 @@
+{
+  "stages": {"warmup": 20, "iters": 200, "steps": [10, 2]},
+  "compiled": {"warmup": 20, "iters": 200},
+  "compile_modes": {"warmup": 3, "iters": 100, "modes": ["max-autotune", "max-autotune-no-cudagraphs"]},
+  "cuda_graph": {"warmup": 10, "iters": 100},
+  "adarms": {"warmup": 3, "iters": 30, "modes": ["fp32", "bf16", "precomputed"]}
+}

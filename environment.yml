@@ -1,0 +1,16 @@
+# The conda route to the environment uv builds from uv.lock:
+#   conda env create -f environment.yml && conda activate piquant
+# requirements.txt is exported from uv.lock, so both routes install the same versions.
+name: piquant
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  # Conda's Python ships the headers Triton compiles its launcher against.
+  - python=3.12
+  # LIBERO's egl-probe dependency builds from source and fails under CMake 4.
+  - cmake<4
+  - pip
+  - pip:
+      - -r requirements.txt
+      - -e .
