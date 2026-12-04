@@ -54,7 +54,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   pytest
     #   tqdm
     #   typer
-contourpy==1.4.0 ; sys_platform == 'linux'
+contourpy==1.4.0
     # via matplotlib
 cuda-bindings==13.4.4 ; sys_platform == 'linux'
     # via torch
@@ -64,7 +64,7 @@ cuda-toolkit==13.0.2 ; sys_platform == 'linux'
     # via torch
 cwevals==0.0.1b1 ; sys_platform == 'linux'
     # via wandb
-cycler==0.12.1 ; sys_platform == 'linux'
+cycler==0.12.1
     # via matplotlib
 datasets==4.8.5
     # via lerobot
@@ -95,7 +95,7 @@ filelock==4.2.4
     #   datasets
     #   huggingface-hub
     #   torch
-fonttools==4.68.0 ; sys_platform == 'linux'
+fonttools==4.68.0
     # via matplotlib
 frozenlist==1.8.0
     # via
@@ -168,7 +168,7 @@ jupyter-core==5.9.1 ; sys_platform == 'linux'
     # via nbformat
 jupytext==1.19.6 ; sys_platform == 'linux'
     # via bddl
-kiwisolver==1.5.1 ; sys_platform == 'linux'
+kiwisolver==1.5.1
     # via matplotlib
 lerobot==0.6.1
     # via piquant
@@ -185,8 +185,10 @@ markupsafe==3.0.4
     # via
     #   jinja2
     #   werkzeug
-matplotlib==3.11.2 ; sys_platform == 'linux'
-    # via hf-libero
+matplotlib==3.11.2
+    # via
+    #   hf-libero
+    #   piquant
 mdit-py-plugins==0.6.1 ; sys_platform == 'linux'
     # via jupytext
 mdurl==0.1.2
@@ -371,7 +373,7 @@ pygments==2.21.0
     #   rich
 pyopengl==3.1.10 ; sys_platform == 'linux'
     # via mujoco
-pyparsing==3.3.3 ; sys_platform == 'linux'
+pyparsing==3.3.3
     # via matplotlib
 pytest==9.2.0
     # via bddl
