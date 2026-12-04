@@ -89,6 +89,12 @@ uv run pytest
 
 The Quarter 1 report lives in `report/` ([report/report.pdf](report/report.pdf)), and the Quarter 2 project proposal and 7-week schedule live in `proposal/` ([proposal/proposal.pdf](proposal/proposal.pdf), [proposal/schedule.pdf](proposal/schedule.pdf)). Local LaTeX build steps are in [docs/reproducing.md](docs/reproducing.md#building-the-latex-report-and-q2-proposal).
 
+The Quarter 2 project proposal and 7-week execution schedule live in `proposal/` and use the same LaTeX setup:
+
+```bash
+cd proposal && latexmk proposal.tex schedule.tex
+```
+
 ## AI Use
 
 We used AI assistants to research papers and hardware specifications, to write scripts and unit tests, and to draft the first version of the report and later edit it for clarity, which we then revised ourselves. A person checked every number an AI produced against its source or our own measurements. We own every line of code and every sentence of the report. Every pull request into `main` needs an approval from at least one other teammate before it merges, so at least two of us have read and stand behind each change. The report's appendix describes our AI use in more detail, and [AI_USE.md](AI_USE.md) records prompts we used.
