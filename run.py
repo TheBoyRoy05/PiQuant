@@ -1,6 +1,6 @@
 """Build script with the course's targets: python run.py <target> [<target> ...].
 
-  test            unit tests, the roofline and the success table; a CPU is enough, no checkpoint
+  test            unit tests, roofline, success table and figures; a CPU is enough, no checkpoint
   all             every experiment below; needs Linux, an NVIDIA GPU and several hours
   clean           delete what the targets write
 
@@ -8,6 +8,7 @@ Experiments, each writing under outputs/run/<target>/:
 
   roofline        latency floor of each stage on each GPU and format (CPU)
   tables          LIBERO success from the committed records, with 95% Wilson intervals (CPU)
+  figures         the report's figures, redrawn from the committed records (CPU)
   profile         stage latency eager and compiled, torch.compile modes, CUDA Graph replay, adaRMS variants
   eval            LIBERO success for every condition in config/eval.json
   gemm            INT8 and fused W8A8 against BF16 on one gate projection
@@ -98,7 +99,12 @@ def _config(name: str) -> dict:
 
 
 def test(checkpoint: Checkpoint) -> list[Step]:
-    return [Step([PYTHON, "-m", "pytest"]), *roofline(checkpoint), *tables(checkpoint)]
+    return [
+        Step([PYTHON, "-m", "pytest"]),
+        *roofline(checkpoint),
+        *tables(checkpoint),
+        *figures(checkpoint),
+    ]
 
 
 def roofline(_: Checkpoint) -> list[Step]:
@@ -112,6 +118,11 @@ def tables(_: Checkpoint) -> list[Step]:
             [PYTHON, "-m", "piquant.tables", "--config", "config/eval.json", "--latex", str(latex)]
         )
     ]
+
+
+def figures(_: Checkpoint) -> list[Step]:
+    # Writes under outputs/ so a test run leaves the committed report/fig/ untouched.
+    return [Step([PYTHON, "-m", "piquant.figures", "--out", str(OUTPUTS / "figures")])]
 
 
 def profile(checkpoint: Checkpoint) -> list[Step]:
@@ -226,6 +237,7 @@ TARGETS: dict[str, Callable[[Checkpoint], list[Step]]] = {
     "test": test,
     "roofline": roofline,
     "tables": tables,
+    "figures": figures,
     "profile": profile,
     "eval": evaluate,
     "gemm": gemm,
@@ -233,7 +245,7 @@ TARGETS: dict[str, Callable[[Checkpoint], list[Step]]] = {
     "fused-compiled": fused_compiled,
 }
 # Quick experiments first, so a broken setup fails before the hours of LIBERO evaluation.
-ALL = ("roofline", "tables", "gemm", "profile", "fused-eager", "fused-compiled", "eval")
+ALL = ("roofline", "tables", "figures", "gemm", "profile", "fused-eager", "fused-compiled", "eval")
 
 
 def clean(dry_run: bool) -> None:

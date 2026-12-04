@@ -1,0 +1,79 @@
+% !TEX TS-program = xelatex
+\documentclass[9pt,letterpaper,landscape]{article}
+\usepackage[margin=0.45in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{hyperref}
+\usepackage[no-math]{fontspec}
+\setmainfont{XCharter}
+\setsansfont{Arial}
+\setmonofont[Scale=0.9]{Fira Code}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries PiQuant: Quarter 2 Initial Plan and 7-Week Schedule}\\[3pt]
+{\normalsize DSC 180A/B Group D38: Issac Roy, Anirudh Annabathula, Yash Tandon \quad|\quad Mentor: Zhijian Liu}\\[2pt]
+{\small Planned workload of about 11 hours per person per week.}
+\end{center}
+
+\vspace{6pt}
+
+\begin{tabularx}{\textwidth}{>{\bfseries}p{0.75in} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.45in}}
+\toprule
+Week & \textbf{Issac Roy} (Kernels \& Compiler) & \textbf{Anirudh Annabathula} (Action Expert \& RTX 5080) & \textbf{Yash Tandon} (Closed-Loop Eval \& RTX 3090 Ti) & \textbf{Milestone} \\
+\midrule
+Week 1 \newline {\footnotesize Jan 4--10} &
+Record compiled BF16 and W8A8 timings by prefix projection shape. &
+Check a packed W4A16 expert projection against BF16 with 50-token inputs. &
+Pin the checkpoint and publish the paired LIBERO task and seed manifest. &
+Prefix timings and fixed evaluation inputs. \\
+\midrule
+Week 2 \newline {\footnotesize Jan 11--17} &
+Share Q/K/V and gate/up activation quantization and benchmark shape-selective dispatch. &
+Time W4A16 with precomputed adaRMS and record peak allocation on RTX 5080. &
+Run a compiled BF16 and prefix W8A8 smoke test on LIBERO-Spatial. &
+Packed expert and shared prefix assessed separately. \\
+\midrule
+Week 3 \newline {\footnotesize Jan 18--24} &
+Capture the combined prefix and expert candidate in a CUDA Graph. &
+Measure the latency and peak allocation of the four timing variants on RTX 5080. &
+Run a paired LIBERO-Spatial pilot with ten episodes per task at one seed. &
+First joint timing and success results. \\
+\midrule
+Week 4 \newline {\footnotesize Jan 25--31} &
+Restore precision to sensitive layers if success drops. Otherwise, assess W8A8 for vision. &
+Compare two and ten denoising steps on RTX 5080 with the same action horizon. &
+Replicate the latency and memory comparison on RTX 3090 Ti. &
+Select and freeze the final candidate. \\
+\midrule
+Week 5 \newline {\footnotesize Feb 1--7} &
+Finalize the \texttt{piquant} API, experiment configs, and tests. &
+Archive component ablation timings and CUDA allocation records. &
+Run 800 matched LIBERO episodes per variant across four suites and two held-out seeds. &
+Final data and reproducible run commands. \\
+\midrule
+Week 6 \newline {\footnotesize Feb 8--14} &
+Draft the methods and discuss what the ablations explain. &
+Build latency and peak-memory figures for both GPUs. &
+Build paired success tables with confidence intervals and inspect failures. &
+Paper draft for mentor review. \\
+\midrule
+Week 7 \newline {\footnotesize Feb 15--21} &
+Incorporate mentor feedback, finalize the PDF, and verify the README commands. &
+Prepare BF16 and quantized demo clips and poster figures. &
+Tag the public release, archive logs, and finalize the presentation. &
+Paper, package, poster, and presentation ready. \\
+\bottomrule
+\end{tabularx}
+
+\vspace{8pt}
+{\small If a lower-precision kernel loses speed or task success in the pilot, keep the reference precision for that stage and report the result. Week 5 confirms the selected configuration on standard LIBERO. We use the team's RTX 5080 and RTX 3090 Ti for system measurements and can use NRP for development runs.}
+
+\end{document}

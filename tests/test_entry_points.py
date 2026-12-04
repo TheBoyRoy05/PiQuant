@@ -17,6 +17,7 @@ MODULES = [
     "piquant.adarms",
     "piquant.profile",
     "piquant.roofline",
+    "piquant.figures",
     "piquant.tables",
     "piquant.timing",
     "piquant.w8a8",

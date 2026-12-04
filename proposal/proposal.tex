@@ -1,0 +1,130 @@
+% !TEX TS-program = xelatex
+% !BIB TS-program = bibtex
+\documentclass[12pt,letterpaper]{article}
+\usepackage{../report/style/dsc180reportstyle}
+
+\title{PiQuant: Stage-Aware Quantization \\ for $\pi_{0.5}$ on Consumer GPUs \\ \large Quarter 2 Capstone Project Proposal (Group D38)}
+
+\author{Issac Roy \\
+  {\tt iroy@ucsd.edu} \\\And
+  Yash Tandon \\
+  {\tt ytandon@ucsd.edu} \\\And
+  Anirudh Annabathula \\
+  {\tt vannabathula@ucsd.edu} \\\And
+  Zhijian Liu (Mentor) \\
+  {\tt zhl209@ucsd.edu} \\}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+Code: \url{https://github.com/TheBoyRoy05/PiQuant}
+\end{center}
+
+\section{Context}
+
+If an object moves while a robot is reaching for it, the robot needs to see the change and plan again.
+A vision-language-action model takes camera images, the robot's state, and an instruction such as
+\textquotedblleft pick up the black bowl and place it on the plate.\textquotedblright{}
+It then produces a short sequence of actions.
+We study $\pi_{0.5}$ \citep{intelligence2025pi05}, a policy that builds on $\pi_0$ \citep{black2024pi0}.
+Our goal is to give a robot more opportunities to replan using a consumer GPU.
+
+Quantization uses fewer bits to represent a model's weights or the values it computes from each
+input. This can reduce memory use and inference time. In Quarter 1, replacing selected language-model
+operations with 8-bit arithmetic cut compiled time to generate an action sequence by 16.6\% on an
+RTX 3090 and 18.0\% on an RTX 5080 \citep{roy2026piquant}. In Quarter 2, we will test which parts
+of the policy benefit from lower precision and whether the resulting policy completes the same
+tasks in simulation.
+
+\section{Problem Statement}
+
+\paragraph{Research question.} At batch size one, can choosing precision by stage and projection
+shape improve on Quarter 1's latency and lower peak GPU memory relative to a BF16 reference
+while retaining task success on standard LIBERO \citep{liu2023libero}?
+
+\paragraph{Quarter 1 evidence.} $\pi_{0.5}$ encodes camera frames with SigLIP, builds a key-value
+cache with a Gemma-2B language prefix, and runs a flow-matching action expert to generate 50 actions.
+Our 10-step RTX 3090 Ti roofline puts the vision encoder and language prefix at 86\% of the ideal
+BF16 latency floor. The model predicts that arithmetic limits these stages and weight traffic
+limits the BF16 expert. Related work found a similar split for $\pi_0$ on several GPUs
+\citep{ma2025realtime,jiang2026vlaperf}. We use the roofline to choose candidate kernels and
+measure their full cost under compilation.
+
+With W8A8 in the prefix's 126 attention and feed-forward projections, warm compiled model calls
+went from 130.69 to 109.04 ms on an RTX 3090 and from 80.88 to 66.30 ms on an RTX 5080.
+These calls used synthetic inputs already on the GPU and CUDA Graphs. The same kernel increased
+eager latency by 1.2\% on the RTX 3090. In a separate eager LIBERO-Spatial run on an A10,
+W8A8 succeeded in 99 of 100 episodes and BF16 succeeded in 98. Precomputing fixed-timestep
+adaptive RMS normalization (adaRMS) reduced compiled latency by 3.8\% on the RTX 5080 in a
+separate comparison \citep{roy2026piquant}.
+
+\paragraph{Prior work.} VLAQuantBench reports simulated quantization results for $\pi_{0.5}$ and
+real-kernel timing for OpenVLA-OFT \citep{xu2026vlaquantbench}. LoopQ found batch-one slowdowns
+for quantized $\pi_{0.5}$ on H100 with the action expert at 16 bits \citep{bukhari2026loopq}.
+FoldQuantVLA and FlashRT-PAI run low-bit $\pi_{0.5}$ in custom inference engines
+\citep{ho2026foldquantvla,su2026flashrt}. We will measure what each stage contributes within the
+same LeRobot runtime \citep{cadene2024lerobot} on Ampere and Blackwell consumer GPUs.
+
+\paragraph{Methods.}
+\begin{enumerate}
+    \item \textbf{Language prefix.} Quantize each shared input once for the Q/K/V and gate/up
+    projections. W8A8 uses 8-bit weights and activations. Profile input scaling, the matrix
+    multiply, and output rescaling together.
+    Choose between W8A8 and BF16 by matrix shape on each GPU before capturing the CUDA Graph.
+    \item \textbf{Action expert and vision encoder.} With adaRMS precomputed, start with packed
+    4-bit weights and 16-bit activations (W4A16) for the expert's attention and feed-forward
+    projections. Measure whether lower weight traffic offsets unpacking and scaling. Try 8-bit
+    activations with packed weights (W4A8) if a prototype beats W4A16 on the expert's 50-token
+    shapes.
+    For vision, measure BF16, batched camera encoding, and removal of the masked camera slot.
+    Prototype W8A8 if vision still takes at least 10\% of warm model latency on the RTX 5080. Keep the faster supported precision
+    for each stage that meets the task-success criterion.
+    \item \textbf{Joint evaluation.} Compare the released compiled reference, the reference
+    with applicable non-quantization optimizations, compiled Q1 prefix-only W8A8 with the same
+    optimizations, and the combined candidate. Run component ablations to attribute the gains.
+    Profile two and ten denoising steps with the same executed action horizon.
+    Start with round-to-nearest quantization. If the pilot shows a loss, test higher precision in
+    sensitive layers or SmoothQuant-style scaling \citep{xiao2023smoothquant} on separate
+    calibration rollouts. Freeze the selected settings before confirmation.
+\end{enumerate}
+
+\newpage
+\paragraph{Protocol.} We use LeRobot 0.6.1 with its pinned
+\href{https://huggingface.co/lerobot/pi05_libero_finetuned_v044/tree/7152f13e34c6c115d808aea0e5d08aca74eac14b}
+{\texttt{pi05\_libero\_finetuned\_v044}} checkpoint. Each call uses ten denoising steps and
+predicts 50 actions. We execute ten before replanning. On the RTX 5080 and RTX 3090 Ti,
+use the same recorded LIBERO observations and denoising noise for each variant. After 20 warm-up
+calls, time 100 calls and report median and 95th-percentile latency for model calls and for
+observation-to-action wall time. Report peak CUDA allocation after graph warm-up with the policy
+resident. Run the optimized BF16 reference, Q1 W8A8, and the selected candidate in closed loop
+on the RTX 5080 with matched task IDs, initial states, and seeds. For each final variant, plan
+ten episodes per task at each of two held-out seeds across Spatial, Object, Goal, and Long. This gives 800 episodes per variant.
+
+\paragraph{Success criteria.} On the RTX 5080, we target at least 5\% lower median model latency
+than compiled Q1 W8A8, with no increase in the 95th percentile. We also target at least 15\% lower
+peak CUDA allocation than the optimized BF16 reference. Across the four LIBERO suites, the
+one-sided 95\% lower confidence bound on the paired success difference versus that reference
+must exceed $-3$ percentage points. Compute the bound by resampling paired task clusters within
+each suite. Report suite-level estimates and intervals as well.
+
+\paragraph{Compiled pilot (pending).} On matched LIBERO-Spatial episodes, BF16
+\rule{1.4em}{0.4pt}/\rule{1.4em}{0.4pt} and prefix W8A8
+\rule{1.4em}{0.4pt}/\rule{1.4em}{0.4pt} successes, seed \rule{2em}{0.4pt}.
+Peak allocated GPU memory on \rule{4em}{0.4pt}, BF16 \rule{2em}{0.4pt} GiB and
+prefix W8A8 \rule{2em}{0.4pt} GiB.
+
+\section{Primary Output}
+
+The primary output is a DSC 180B paper that reports the latency, peak memory, and task success
+of each tested precision assignment. It will include stage and component ablations and paired
+success differences with confidence intervals for each LIBERO suite. We will release the
+\texttt{piquant} package with the selected kernels, baseline configurations, and commands to
+regenerate the paper's tables and figures from archived run records.
+
+\clearpage
+\makereference
+\bibliography{reference}
+\bibliographystyle{../report/style/dsc180bibstyle}
+
+\end{document}
