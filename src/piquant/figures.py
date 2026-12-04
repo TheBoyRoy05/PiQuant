@@ -1,7 +1,7 @@
-"""Generate vector PDF figures for the Q1 report directly from archived JSONs.
+"""The Q1 report's figures, drawn as vector PDFs straight from the archived run records.
 
-Usage:
-    uv run --with matplotlib python scripts/plot_report_figures.py
+Run from the repository root: `uv run python -m piquant.figures`. It needs matplotlib, which the
+LIBERO dependencies install on Linux.
 """
 
 from __future__ import annotations
@@ -11,7 +11,10 @@ import json
 import statistics
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+import matplotlib
+
+matplotlib.use("Agg")  # the figures only go to files
+import matplotlib.pyplot as plt  # noqa: E402
 
 RESULTS = Path("report/results")
 OUT_DIR = Path("report/fig")
@@ -27,6 +30,9 @@ C_CORAL = "#d95f02"
 def _setup_style() -> None:
     plt.rcParams.update(
         {
+            # TrueType instead of Type 3 fonts, which some PDF viewers render badly.
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
             "font.family": "DejaVu Sans",
             "font.size": 9.5,
             "axes.titlesize": 10.5,
@@ -45,6 +51,7 @@ def _setup_style() -> None:
 
 
 def plot_latency_progression(out_dir: Path, preview_dir: Path | None) -> None:
+    """Figure 2: eager, graph-replay and compiled latency on the RTX 3090, compiled on the RTX 5080."""
     cg = json.loads((RESULTS / "2026-11-26/cuda-graph-paired.json").read_text())
     r3090_bf16 = json.loads((RESULTS / "2026-12-03/compiled-bf16.json").read_text())
     r3090_w8a8 = json.loads((RESULTS / "2026-12-03/compiled-w8a8.json").read_text())
@@ -134,6 +141,7 @@ def plot_latency_progression(out_dir: Path, preview_dir: Path | None) -> None:
 
 
 def plot_gate_projection(out_dir: Path, preview_dir: Path | None) -> None:
+    """Figure 1: one gate projection in BF16, in INT8 alone, and in the two complete W8A8 paths."""
     data = json.loads((RESULTS / "2026-11-26/prefix-fused-benchmark.json").read_text())["summary"]
     bf16 = data["bf16"]["median_ms"]
     unfused = data["w8a8_with_scales"]["median_ms"]
@@ -144,7 +152,7 @@ def plot_gate_projection(out_dir: Path, preview_dir: Path | None) -> None:
         "W8A8, separate rescale",
         "BF16 reference",
         "W8A8, fused Triton",
-        "Measured INT8 floor\n(matmul only)",
+        "INT8 matmul only\n(prequantized)",
     ]
     vals = [unfused, bf16, fused, int8_only]
     colors = [C_CORAL, C_BLUE, C_TEAL, C_SLATE]
@@ -182,11 +190,11 @@ def plot_gate_projection(out_dir: Path, preview_dir: Path | None) -> None:
     plt.close(fig)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--preview-dir", type=Path, default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.preview_dir:
         args.preview_dir.mkdir(parents=True, exist_ok=True)
