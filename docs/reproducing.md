@@ -13,7 +13,7 @@ Set up the environment as the [README](../README.md#setup) describes. The run re
 | Table 4, LIBERO success | the evaluation commands below | the `*-eval.json` files in each dated folder |
 | Figure 1, gate projection | `prefix-fused-benchmark.py` and `prefix-int8.py`, below | `2026-11-26/prefix-fused-benchmark.json`, `2026-11-26/prefix-int8.json` |
 | Table 5, eager rows | `benchmark.py`, then `fused-stage-benchmark.py`, below | `2026-11-28/full-policy-latency.json`, `2026-11-28/fused-stage-latency.json` |
-| Table 5 and Figure 2, compiled rows | `compiled-w8a8.py` with `bf16` and with `w8a8` on each GPU, below | `2026-12-03/compiled-*.json` for the RTX 3090, `2026-12-03/rtx5080/` |
+| Table 5 and Figure 2, compiled rows | `compiled-w8a8.py` with `bf16` and with `w8a8` on each GPU, below | `2026-12-03/compiled-*.json` for the RTX 3090, `2026-12-04/rtx3090ti/`, `2026-12-03/rtx5080/` |
 | Figure 2, eager and graph bars | the Table 3 graph-replay run | `2026-11-26/cuda-graph-paired.json` |
 | Table 6, success next to latency | combines Table 4's success with Table 5's compiled rows | the records of both |
 | Section 3.4, adaRMS timing | `piquant.profile --compile --iters 30`, with `--adarms` set to `fp32`, `bf16`, and `precomputed` | not archived; the numbers are in the PR #12 review |
