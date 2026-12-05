@@ -108,11 +108,11 @@ one-sided 95\% lower confidence bound on the paired success difference versus th
 must exceed $-3$ percentage points. Compute the bound by resampling paired task clusters within
 each suite. Report suite-level estimates and intervals as well.
 
-\paragraph{Compiled pilot (pending).} On matched LIBERO-Spatial episodes, BF16
-\rule{1.4em}{0.4pt}/\rule{1.4em}{0.4pt} and prefix W8A8
-\rule{1.4em}{0.4pt}/\rule{1.4em}{0.4pt} successes, seed \rule{2em}{0.4pt}.
-Peak allocated GPU memory on \rule{4em}{0.4pt}, BF16 \rule{2em}{0.4pt} GiB and
-prefix W8A8 \rule{2em}{0.4pt} GiB.
+\paragraph{First step: a compiled pilot.} Quarter 1 measured task success in eager execution
+and latency under compilation. Before the full study, we will run compiled BF16 and compiled
+prefix W8A8 on the same LIBERO-Spatial episodes and seed, and record peak allocated GPU memory
+for both on the RTX 5080. The pilot checks that the compiled policy succeeds as often as the eager
+one, and it sets the memory baseline for the 15\% target.
 
 \section{Primary Output}
 
