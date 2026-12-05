@@ -69,13 +69,15 @@ python run.py clean           # delete what the targets wrote
 | Target | What it runs | Report | Needs |
 |---|---|---|---|
 | `roofline` | the latency floor of each stage, for each GPU and format | Table 1 | CPU |
-| `tables` | LIBERO success from the committed records, with 95% Wilson intervals | Table 4 | CPU |
+| `tables` | LIBERO success from the committed records, with 95% Wilson intervals, plus the precomputed adaRMS row | Table 4, Section 3.4 | CPU |
 | `profile` | stage latency eager and compiled, both `torch.compile` modes, CUDA Graph replay, the adaRMS variants | Tables 2 and 3, Section 3.4 | GPU |
 | `figures` | Figures 1 and 2, redrawn from the committed records | Figures 1 and 2 | CPU |
 | `gemm` | INT8 and fused W8A8 against BF16 on one gate projection | Figure 1 | GPU |
 | `fused-eager` | fused W8A8 in the language prefix: full policy and prefix stage, eager | Table 5, eager rows | GPU |
 | `fused-compiled` | fused W8A8 in the language prefix against BF16, both compiled | Table 5 and Figure 2, compiled rows | GPU |
 | `eval` | LIBERO success for each condition in `config/eval.json`, 15–30 minutes per suite | Table 4 | GPU |
+
+`config/profile.json` times the stage profile over 200 calls after 20 warmup calls, as Table 2's RTX 3090 Ti column did. Its RTX 5080 column used 20 calls after 3, so compare a rerun with the column that used the same counts.
 
 ## Individual commands
 
@@ -132,12 +134,6 @@ Tests that need a GPU or Triton skip with a reason. `python run.py test` runs th
 ## Report and Q2 Proposal
 
 The Quarter 1 report lives in `report/` ([report/report.pdf](report/report.pdf)), and the Quarter 2 project proposal and 7-week schedule live in `proposal/` ([proposal/proposal.pdf](proposal/proposal.pdf), [proposal/schedule.pdf](proposal/schedule.pdf)). Local LaTeX build steps are in [docs/reproducing.md](docs/reproducing.md#building-the-latex-report-and-q2-proposal).
-
-The Quarter 2 project proposal and 7-week execution schedule live in `proposal/` and use the same LaTeX setup:
-
-```bash
-cd proposal && latexmk proposal.tex schedule.tex
-```
 
 ## AI Use
 
