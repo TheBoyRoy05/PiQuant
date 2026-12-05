@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
@@ -19,7 +20,8 @@ from piquant.adarms import ADARMS_MODES, ActionDiff, AdarmsMode, apply_adarms
 from piquant.roofline import FORMATS, GPUS, PI05_ACTION_EXPERT, TF32, Workload, latency_floor, stage_costs
 from piquant.timing import CallTimes, Prefix, Stage, Summary, measure, measure_cuda_graph, summarize
 
-POLICY = "lerobot/pi05_libero_finetuned"
+# run.py sets PIQUANT_POLICY to the pinned checkpoint, which also reaches the benchmarks that import POLICY.
+POLICY = os.environ.get("PIQUANT_POLICY", "lerobot/pi05_libero_finetuned")
 # LeRobot's pi0.5 sets "high" (TF32) when it compiles, so eager uses it too to time the same math as lerobot-eval.
 MATMUL_PRECISION = "high"
 GRAPH_SEED = 0

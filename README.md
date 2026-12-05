@@ -19,25 +19,67 @@ Two Pi0.5 rollouts on LIBERO-Spatial from our first baseline evaluation, played 
 
 ## Data
 
-- Model: [`lerobot/pi05_libero_finetuned`](https://huggingface.co/lerobot/pi05_libero_finetuned), Pi0.5 fine-tuned on LIBERO (about 14.5 GB, downloaded on first run)
-- Benchmark: [LIBERO](https://libero-project.github.io/) simulated manipulation suites, run through [LeRobot](https://huggingface.co/docs/lerobot/libero)
+There is nothing to download by hand. The first run that needs each item below fetches it into a cache.
+
+- **Model:** [`lerobot/pi05_libero_finetuned`](https://huggingface.co/lerobot/pi05_libero_finetuned_v044), Pi0.5 fine-tuned on LIBERO, about 14.5 GB. `run.py` loads revision `7152f13`, pinned in `config/checkpoint.json`. Hugging Face has since renamed the repository to `lerobot/pi05_libero_finetuned_v044` and redirects the old name to it, so this is the same checkpoint VLAQuantBench evaluates.
+- **Tokenizer:** Pi0.5 reads its prompt with the tokenizer of [`google/paligemma-3b-pt-224`](https://huggingface.co/google/paligemma-3b-pt-224), a gated repository. Accept its license on that page, then run `hf auth login` or set `HF_TOKEN`.
+- **Benchmark:** [LIBERO](https://libero-project.github.io/) simulated manipulation suites, run through [LeRobot](https://huggingface.co/docs/lerobot/libero). The task definitions and initial states install with the `hf-libero` package. The scene assets download on first use from [`lerobot/libero-assets`](https://huggingface.co/datasets/lerobot/libero-assets) into `~/.cache/libero/assets`.
+- **Results:** the JSON record behind each number in the report lives under `report/results/<date>/`. New runs write to `outputs/`, which git ignores.
 
 ## Requirements
 
-- Linux with an NVIDIA GPU, since LIBERO requires Linux
-- [uv](https://docs.astral.sh/uv/)
-- CMake 3.x, to build LIBERO's `egl-probe` dependency, which fails to build under CMake 4. Without root: `uv tool install "cmake<4"`
-- Python headers, because the checkpoint turns on `torch.compile` and its Triton backend compiles C against `Python.h`. A system Python often lacks them (`python3.12-dev` on Ubuntu). Without root, let uv use its own Python, which ships them: `uv sync --managed-python`
+- **`python run.py test`** needs only conda or uv. It runs on a CPU, without the checkpoint.
+- **The experiments** need Linux, because LIBERO and Triton do, and an NVIDIA GPU with at least 16 GB. On Windows, use WSL 2. We ran them on an RTX 3090, an RTX 3090 Ti, an RTX 5080 and an A10. They also need these system packages:
+  - a C compiler, which Triton calls at run time: `build-essential` on Ubuntu
+  - EGL, GL and GLib, for headless MuJoCo rendering and OpenCV: `sudo apt-get install libegl1 libgl1 libglib2.0-0`, or `libglib2.0-0t64` on Ubuntu 24.04
 
 ## Setup
+
+Clone the repository, then create the environment with conda or with uv. Both install the versions locked in `uv.lock`.
 
 ```bash
 git clone https://github.com/TheBoyRoy05/PiQuant.git
 cd PiQuant
-uv sync
 ```
 
-## Run
+**Conda.** `environment.yml` installs Python 3.12 and CMake below 4. It then installs `requirements.txt`, which is exported from `uv.lock`, and this package:
+
+```bash
+conda env create -f environment.yml
+conda activate piquant
+```
+
+**uv.** `uv sync` builds `.venv` from `uv.lock`. Run the commands below with `uv run` in front, for example `uv run python run.py test`. uv needs two things that conda's route brings itself:
+
+- CMake 3.x, to build LIBERO's `egl-probe` dependency, which fails to build under CMake 4. Without root: `uv tool install "cmake<4"`
+- Python headers, because Triton compiles C against `Python.h`. A system Python often lacks them (`python3.12-dev` on Ubuntu). Without root, let uv use its own Python, which ships them: `uv sync --managed-python`
+
+## Reproduce
+
+`run.py` runs each experiment with the settings in `config/*.json`, and writes to `outputs/run/<target>/`:
+
+```bash
+python run.py test            # unit tests, the roofline, the success table and the figures, on a CPU
+python run.py all             # every experiment below, on a GPU, for several hours
+python run.py fused-compiled  # any single target
+python run.py all --dry-run   # print the commands without running them
+python run.py clean           # delete what the targets wrote
+```
+
+| Target | What it runs | Report | Needs |
+|---|---|---|---|
+| `roofline` | the latency floor of each stage, for each GPU and format | Table 1 | CPU |
+| `tables` | LIBERO success from the committed records, with 95% Wilson intervals | Table 4 | CPU |
+| `profile` | stage latency eager and compiled, both `torch.compile` modes, CUDA Graph replay, the adaRMS variants | Tables 2 and 3, Section 3.4 | GPU |
+| `figures` | Figures 1 and 2, redrawn from the committed records | Figures 1 and 2 | CPU |
+| `gemm` | INT8 and fused W8A8 against BF16 on one gate projection | Figure 1 | GPU |
+| `fused-eager` | fused W8A8 in the language prefix: full policy and prefix stage, eager | Table 5, eager rows | GPU |
+| `fused-compiled` | fused W8A8 in the language prefix against BF16, both compiled | Table 5 and Figure 2, compiled rows | GPU |
+| `eval` | LIBERO success for each condition in `config/eval.json`, 15–30 minutes per suite | Table 4 | GPU |
+
+## Individual commands
+
+The targets wrap the commands below, which also run on their own. With conda, leave out `uv run`.
 
 Evaluate Pi0.5 on one LIBERO suite (default `libero_spatial`, 10 episodes per task). The run also writes the token counts the model sees to `outputs/token_counts.json`:
 
@@ -75,7 +117,7 @@ uv run python -m piquant.profile --adarms precomputed           # adaRMS layers 
 
 The paired CUDA Graph run checks action parity with fixed inputs and noise before measuring warm policy-call latency on the same GPU. Inputs are already on the device. The graph prepares LeRobot's literal masks and timestep tensors during warmup so capture can reuse them.
 
-## Reproduce the report
+## The command and record behind each table
 
 [docs/reproducing.md](docs/reproducing.md) maps every table and figure in the report to the command that produced it and to its run record under `report/results/`. It also lists the evaluation and benchmark commands, and how to redraw the figures and rebuild the PDF.
 
@@ -84,6 +126,8 @@ The paired CUDA Graph run checks action parity with fixed inputs and noise befor
 ```bash
 uv run pytest
 ```
+
+Tests that need a GPU or Triton skip with a reason. `python run.py test` runs them too, along with the roofline, the success table and the figures.
 
 ## Report and Q2 Proposal
 
