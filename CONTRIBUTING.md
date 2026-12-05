@@ -17,12 +17,12 @@ These rules apply to people and to coding agents alike. If an agent does the wor
 
 ## Course code requirements
 
-The TA grades this repo for the DSC 180A Quarter 1 project by cloning it and following the README, so it has to reproduce our results for someone who has never seen it. The rules come from the [Q1 spec](https://dsc-capstone.org/2026-27/assignments/projects/q1/), [Lesson 3](https://dsc-capstone.org/2026-27/lessons/03) and the [environments tutorial](https://dsc-capstone.org/2026-27/assignments/methodology/06). The environment files, `run.py`, `config/`, and the move of scripts from `report/results/` into `src/piquant/` are still in progress.
+The TA grades this repo for the DSC 180A Quarter 1 project by cloning it and following the README, so it has to reproduce our results for someone who has never seen it. The rules come from the [Q1 spec](https://dsc-capstone.org/2026-27/assignments/projects/q1/), [Lesson 3](https://dsc-capstone.org/2026-27/lessons/03) and the [environments tutorial](https://dsc-capstone.org/2026-27/assignments/methodology/06). One item is still open: moving the scripts under `report/results/` into `src/piquant/`. Until then, `run.py` runs them where they are.
 
 - **README** says what lives where, how to get the data (the checkpoint and its pinned revision, LIBERO's assets, and a Hugging Face token for the gated PaliGemma tokenizer), how to recreate the environment, and which command produces each table and figure in `report/`.
 - **Environment.** `pyproject.toml` and `uv.lock` are the source of truth. The course expects a conda `environment.yml`. Ours creates a conda environment with Python 3.12, which ships the headers Triton needs, and CMake below 4. It then installs `requirements.txt`, generated from the lock by `uv export --no-hashes --no-emit-project`. Regenerate `requirements.txt` in the same commit that changes a dependency. List the system libraries neither tool installs in the README, such as EGL and GL for headless MuJoCo and OpenCV.
 - **Build script.** `run.py` provides the course's targets:
-  - `test` runs on a CPU-only machine without the checkpoint, and must pass. It runs the unit tests and the roofline, and rebuilds the report tables from committed records. Tests that need a GPU or the checkpoint skip with a reason.
+  - `test` runs on a CPU-only machine without the checkpoint, and must pass. It runs the unit tests and the roofline, and rebuilds the success table and the figures from committed records. Tests that need a GPU or the checkpoint skip with a reason.
   - `all` reruns every experiment on a GPU.
   - `clean` deletes generated files.
   - Each experiment gets its own target, which calls library code in `src/piquant/` so that `run.py` stays thin.
