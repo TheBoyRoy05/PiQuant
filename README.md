@@ -4,7 +4,7 @@ Where does Pi0.5 spend its inference time on consumer GPUs, and does quantizing 
 
 ## Key Results
 
-- **Fused W8A8 makes the compiled policy faster on two consumer GPUs.** Our fused Triton W8A8 kernel in all 126 language-prefix projections slows eager execution by 1.2%. Under `torch.compile` with CUDA Graphs, it cuts median full-policy latency by 16.6% on an RTX 3090 (130.69 to 109.04 ms, 1.20×) and by 18.0% on an RTX 5080 (80.88 to 66.30 ms, 1.22×).
+- **Fused W8A8 makes the compiled policy faster on three consumer GPUs.** Our fused Triton W8A8 kernel in all 126 language-prefix projections slows eager execution by 1.2%. Under `torch.compile` with CUDA Graphs, it cuts median full-policy latency by 16.6% on an RTX 3090 (130.69 to 109.04 ms, 1.20×), by 15.0% on an RTX 3090 Ti (114.89 to 97.61 ms, 1.18×), and by 18.0% on an RTX 5080 (80.88 to 66.30 ms, 1.22×).
 - **LIBERO success stays within one episode of BF16.** Simulated round-to-nearest W8A8 and W4A8 stay within one success of the 98/100 BF16 baseline on LIBERO-Spatial, and the real fused INT8 W8A8 prefix scores 99/100.
 - **Precomputing adaRMS saves another 3.8%.** Precomputing the action expert's normalization for the fixed 10-step schedule cuts compiled latency on an RTX 5080 from 80.66 to 77.61 ms, and matches the 98/100 LIBERO-Spatial baseline episode for episode in eager mode.
 

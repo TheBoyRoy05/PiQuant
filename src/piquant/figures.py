@@ -18,6 +18,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 RESULTS = Path("report/results")
 OUT_DIR = Path("report/fig")
+# No creation date, so redrawing unchanged records gives byte-identical PDFs and no git diff.
+PDF_METADATA = {"CreationDate": None}
 
 # Palette: muted colorblind-safe publication tones
 C_GRAY = "#7f8c8d"
@@ -50,26 +52,59 @@ def _setup_style() -> None:
     )
 
 
-def plot_latency_progression(out_dir: Path, preview_dir: Path | None) -> None:
-    """Figure 2: eager, graph-replay and compiled latency on the RTX 3090, compiled on the RTX 5080."""
-    cg = json.loads((RESULTS / "2026-11-26/cuda-graph-paired.json").read_text())
-    r3090_bf16 = json.loads((RESULTS / "2026-12-03/compiled-bf16.json").read_text())
-    r3090_w8a8 = json.loads((RESULTS / "2026-12-03/compiled-w8a8.json").read_text())
-    r5080_bf16 = json.loads((RESULTS / "2026-12-03/rtx5080/compiled-bf16.json").read_text())
-    r5080_w8a8 = json.loads((RESULTS / "2026-12-03/rtx5080/compiled-w8a8.json").read_text())
+def _load(record: str) -> dict:
+    return json.loads((RESULTS / record).read_text())
 
-    eager_3090 = statistics.median(c["total"][0] for c in cg["eager_calls_ms"])
-    graph_3090 = statistics.median(c["total"][0] for c in cg["graph_calls_ms"])
-    c_bf16_3090 = r3090_bf16["median_ms"]
-    c_w8a8_3090 = r3090_w8a8["median_ms"]
-    c_bf16_5080 = r5080_bf16["median_ms"]
-    c_w8a8_5080 = r5080_w8a8["median_ms"]
 
-    fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(7.2, 3.1), gridspec_kw={"width_ratios": [1.65, 1.0]}, sharey=True
+def _label_bars(ax, bars, vals: list[float]) -> None:
+    for bar, val in zip(bars, vals):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            val + 6,
+            f"{val:.1f}",
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            fontweight="bold",
+        )
+
+
+def _annotate_speedup(ax, x: int, bf16: float, w8a8: float) -> None:
+    """The W8A8 bar's reduction from compiled BF16, as a percentage and a speedup."""
+    ax.annotate(
+        f"-{(1.0 - w8a8 / bf16) * 100:.1f}%\n({bf16 / w8a8:.2f}x)",
+        xy=(x, w8a8 + 26),
+        xytext=(x, w8a8 + 68),
+        ha="center",
+        fontsize=8.2,
+        color=C_TEAL,
+        fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": C_TEAL, "lw": 1.1},
     )
 
-    # Panel A: RTX 3090
+
+def plot_latency_progression(out_dir: Path, preview_dir: Path | None) -> None:
+    """Figure 2: eager, graph-replay and compiled latency on the RTX 3090, and the compiled
+    comparison on the RTX 3090 Ti and the RTX 5080."""
+    cg = _load("2026-11-26/cuda-graph-paired.json")
+    eager_3090 = statistics.median(c["total"][0] for c in cg["eager_calls_ms"])
+    graph_3090 = statistics.median(c["total"][0] for c in cg["graph_calls_ms"])
+    compiled_records = {
+        "RTX 3090": "2026-12-03",
+        "RTX 3090 Ti": "2026-12-04/rtx3090ti",
+        "RTX 5080": "2026-12-03/rtx5080",
+    }
+    compiled = {
+        gpu: [_load(f"{folder}/compiled-{variant}.json")["median_ms"] for variant in ("bf16", "w8a8")]
+        for gpu, folder in compiled_records.items()
+    }
+
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(8.4, 3.1), gridspec_kw={"width_ratios": [1.65, 1.0, 1.0]}, sharey=True
+    )
+
+    # Panel A: RTX 3090, from eager through compiled fused W8A8
+    c_bf16_3090, c_w8a8_3090 = compiled["RTX 3090"]
     labels_1 = ["Eager\nBF16", "Standalone\nCUDA Graph", "Compiled\nBF16", "Compiled\nFused W8A8"]
     vals_1 = [eager_3090, graph_3090, c_bf16_3090, c_w8a8_3090]
     colors_1 = [C_GRAY, C_SLATE, C_BLUE, C_TEAL]
@@ -78,63 +113,26 @@ def plot_latency_progression(out_dir: Path, preview_dir: Path | None) -> None:
     ax1.set_ylabel("Median action-chunk latency (ms) ↓")
     ax1.grid(axis="y", linestyle=":", alpha=0.5, zorder=0)
     ax1.set_ylim(0, max(vals_1) * 1.18)
+    _label_bars(ax1, bars_1, vals_1)
+    _annotate_speedup(ax1, 3, c_bf16_3090, c_w8a8_3090)
 
-    for bar, val in zip(bars_1, vals_1):
-        ax1.text(
-            bar.get_x() + bar.get_width() / 2,
-            val + 6,
-            f"{val:.1f}",
-            ha="center",
-            va="bottom",
-            fontsize=8.5,
-            fontweight="bold",
+    # Panels B and C: the compiled comparison on the other two GPUs
+    for ax, gpu in ((ax2, "RTX 3090 Ti"), (ax3, "RTX 5080")):
+        bf16, w8a8 = compiled[gpu]
+        bars = ax.bar(
+            ["Compiled\nBF16", "Compiled\nFused W8A8"],
+            [bf16, w8a8],
+            color=[C_BLUE, C_TEAL],
+            width=0.52,
+            zorder=3,
         )
-
-    pct_3090 = (1.0 - c_w8a8_3090 / c_bf16_3090) * 100
-    ax1.annotate(
-        f"-{pct_3090:.1f}%\n({c_bf16_3090 / c_w8a8_3090:.2f}x)",
-        xy=(3, c_w8a8_3090 + 26),
-        xytext=(3, c_w8a8_3090 + 68),
-        ha="center",
-        fontsize=8.2,
-        color=C_TEAL,
-        fontweight="bold",
-        arrowprops={"arrowstyle": "->", "color": C_TEAL, "lw": 1.1},
-    )
-
-    # Panel B: RTX 5080
-    labels_2 = ["Compiled\nBF16", "Compiled\nFused W8A8"]
-    vals_2 = [c_bf16_5080, c_w8a8_5080]
-    colors_2 = [C_BLUE, C_TEAL]
-    bars_2 = ax2.bar(labels_2, vals_2, color=colors_2, width=0.52, zorder=3)
-    ax2.set_title("RTX 5080")
-    ax2.grid(axis="y", linestyle=":", alpha=0.5, zorder=0)
-
-    for bar, val in zip(bars_2, vals_2):
-        ax2.text(
-            bar.get_x() + bar.get_width() / 2,
-            val + 6,
-            f"{val:.1f}",
-            ha="center",
-            va="bottom",
-            fontsize=8.5,
-            fontweight="bold",
-        )
-
-    pct_5080 = (1.0 - c_w8a8_5080 / c_bf16_5080) * 100
-    ax2.annotate(
-        f"-{pct_5080:.1f}%\n({c_bf16_5080 / c_w8a8_5080:.2f}x)",
-        xy=(1, c_w8a8_5080 + 26),
-        xytext=(1, c_w8a8_5080 + 68),
-        ha="center",
-        fontsize=8.2,
-        color=C_TEAL,
-        fontweight="bold",
-        arrowprops={"arrowstyle": "->", "color": C_TEAL, "lw": 1.1},
-    )
+        ax.set_title(gpu)
+        ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=0)
+        _label_bars(ax, bars, [bf16, w8a8])
+        _annotate_speedup(ax, 1, bf16, w8a8)
 
     fig.tight_layout()
-    fig.savefig(out_dir / "latency_progression.pdf", bbox_inches="tight")
+    fig.savefig(out_dir / "latency_progression.pdf", bbox_inches="tight", metadata=PDF_METADATA)
     if preview_dir:
         fig.savefig(preview_dir / "latency_progression.png", dpi=180, bbox_inches="tight")
     plt.close(fig)
@@ -184,7 +182,7 @@ def plot_gate_projection(out_dir: Path, preview_dir: Path | None) -> None:
         )
 
     fig.tight_layout()
-    fig.savefig(out_dir / "gate_projection.pdf", bbox_inches="tight")
+    fig.savefig(out_dir / "gate_projection.pdf", bbox_inches="tight", metadata=PDF_METADATA)
     if preview_dir:
         fig.savefig(preview_dir / "gate_projection.png", dpi=180, bbox_inches="tight")
     plt.close(fig)
