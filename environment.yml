@@ -9,7 +9,7 @@ dependencies:
   # Conda's Python ships the headers Triton compiles its launcher against.
   - python=3.12
   # LIBERO's egl-probe dependency builds from source and fails under CMake 4.
-  - cmake<4
+  - cmake>=3.29,<4
   - pip
   - pip:
       - -r requirements.txt

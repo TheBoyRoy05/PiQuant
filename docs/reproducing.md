@@ -1,40 +1,45 @@
 # Reproducing the Q1 report
 
-Set up the environment as the [README](../README.md#setup) describes. The run records behind each table and figure are archived under `report/results/<date>/`. Everything except Table 1 and the figures needs an NVIDIA GPU and the checkpoint, and the INT8 scripts also need Triton, which PyTorch installs on Linux. Latency depends on the GPU, and eager latency also on the host CPU, so expect different numbers on other machines.
+Set up the environment as the [README](../README.md#setup) describes. The default `run.py` targets use the pinned checkpoint and settings in `config/`. Table 1, the success table, and both figures can be rebuilt on a CPU. Table 6 combines archived success and timing data. New timing runs and rollouts need Linux and an NVIDIA GPU. Latency depends on the GPU, and eager latency also depends on the host CPU.
 
 ## The command and record behind each table and figure
 
-| Report | How to rerun it | Records in `report/results/` |
+| Report | How to rerun it | Evidence |
 |---|---|---|
 | Table 1, floors | `uv run python -m piquant.roofline` | computed on the CPU |
-| Table 2, stage latency | `piquant.profile` as in the README: default, `--steps 2`, and `--compile` | not archived |
+| Table 2, stage latency | `piquant.profile` as in the README: eager, eager with `--steps 2`, and `--compile`. Use `--warmup 3 --iters 20` on the RTX 5080 and `--warmup 20 --iters 200` on the RTX 3090 Ti. | [RTX 5080 timing summary](https://github.com/TheBoyRoy05/PiQuant/pull/3) and [RTX 3090 Ti timing summary](https://github.com/TheBoyRoy05/PiQuant/pull/5) |
 | Table 3, graph replay | `piquant.profile --cuda-graph --warmup 10 --iters 100` | `2026-11-26/cuda-graph-paired.json` |
 | Table 3, compiled modes | `piquant.profile --compile --iters 100`, without and then with `--compile-mode max-autotune-no-cudagraphs` | `2026-11-26/max-autotune.json`, `2026-11-26/max-autotune-no-cudagraphs.json` |
-| Table 4, LIBERO success | the evaluation commands below | the `*-eval.json` files in each dated folder |
+| Table 4, LIBERO success | `uv run python run.py tables` rebuilds the table from records at `outputs/run/tables/success.tex`. Use `uv run python run.py eval` to rerun the rollouts. | `*-eval.json` files under `report/results/` |
 | Figure 1, gate projection | `prefix-fused-benchmark.py` and `prefix-int8.py`, below | `2026-11-26/prefix-fused-benchmark.json`, `2026-11-26/prefix-int8.json` |
 | Table 5, eager rows | `benchmark.py`, then `fused-stage-benchmark.py`, below | `2026-11-28/full-policy-latency.json`, `2026-11-28/fused-stage-latency.json` |
 | Table 5 and Figure 2, compiled rows | `compiled-w8a8.py` with `bf16` and with `w8a8` on each GPU, below | `2026-12-03/compiled-*.json` for the RTX 3090, `2026-12-04/rtx3090ti/`, `2026-12-03/rtx5080/` |
 | Figure 2, eager and graph bars | the Table 3 graph-replay run | `2026-11-26/cuda-graph-paired.json` |
 | Table 6, success next to latency | combines Table 4's success with Table 5's compiled rows | the records of both |
-| Section 3.4, adaRMS timing | `piquant.profile --compile --iters 30`, with `--adarms` set to `fp32`, `bf16`, and `precomputed` | not archived; the numbers are in the PR #12 review |
+| Section 3.4, adaRMS timing | `piquant.profile --compile --iters 30` with `--adarms` set to `fp32`, `bf16`, and `precomputed` | [RTX 5080 timing summary](https://github.com/TheBoyRoy05/PiQuant/pull/12#pullrequestreview-5930671709) |
+
+Record filenames in the table are relative to `report/results/`. The Table 2 and Section 3.4 timing summaries are the available evidence for those measurements. The LaTeX tables in `report/` are maintained separately from the generated files under `outputs/run/`.
 
 ## LIBERO evaluations
 
-The BF16 rows of Table 4 come from `scripts/eval_libero.sh`, run once for `libero_spatial` and once for `libero_object`. The other rows pass the same LeRobot flags to a wrapper that changes the policy before the evaluation starts. For Object, use `--env.task=libero_object`:
+`uv run python run.py eval` reruns both BF16 suites and each quantized condition listed in `config/eval.json`. Use `python run.py eval` in an activated conda environment. To run a wrapper directly, first export the pinned `PIQUANT_POLICY` as shown in the [README](../README.md#individual-commands). Set the suite to `libero_object` for the Object comparison:
 
 ```bash
 export MUJOCO_GL=egl
-FLAGS="--policy.path=lerobot/pi05_libero_finetuned --policy.compile_model=false --policy.n_action_steps=10
-  --env.type=libero --env.task=libero_spatial --eval.batch_size=1 --eval.n_episodes=10 --seed=1000"
-PIQUANT_W8A8_TARGET=prefix uv run python -m piquant.w8a8 $FLAGS <<< n                                     # simulated W8A8, or =expert
-PIQUANT_W8A8_TARGET=prefix uv run python report/results/2026-11-28/w4a8-spatial-evaluate.py $FLAGS <<< n  # simulated W4A8, or =expert
-uv run python report/results/2026-11-28/fused-spatial-evaluate.py $FLAGS <<< n                           # fused INT8 W8A8, language prefix
-uv run python report/results/2026-12-03/adarms-spatial-evaluate.py $FLAGS <<< n                          # precomputed adaRMS
+flags=(
+  "--policy.path=$PIQUANT_POLICY"
+  --policy.compile_model=false --policy.n_action_steps=10
+  --env.type=libero --env.task=libero_spatial --eval.batch_size=1 --eval.n_episodes=10 --seed=1000
+)
+PIQUANT_W8A8_TARGET=prefix uv run python -m piquant.w8a8 "${flags[@]}" <<< n                                    # simulated W8A8, or =expert
+PIQUANT_W8A8_TARGET=prefix uv run python report/results/2026-11-28/w4a8-spatial-evaluate.py "${flags[@]}" <<< n # simulated W4A8, or =expert
+uv run python report/results/2026-11-28/fused-spatial-evaluate.py "${flags[@]}" <<< n                          # fused INT8 W8A8, language prefix
+uv run python report/results/2026-12-03/adarms-spatial-evaluate.py "${flags[@]}" <<< n                         # precomputed adaRMS
 ```
 
 ## INT8 benchmarks
 
-The benchmarks behind Figure 1, Table 5 and Figure 2 each take the path of the JSON record to write:
+`uv run python run.py gemm fused-eager fused-compiled` runs the three benchmark targets. To run the scripts directly, export the pinned `PIQUANT_POLICY` for the full-policy benchmarks and pass the path of the JSON record to write:
 
 ```bash
 uv run python report/results/2026-11-26/prefix-int8.py projection.json

@@ -24,7 +24,7 @@ There is nothing to download by hand. The first run that needs each item below f
 - **Model:** [`lerobot/pi05_libero_finetuned`](https://huggingface.co/lerobot/pi05_libero_finetuned_v044), Pi0.5 fine-tuned on LIBERO, about 14.5 GB. `run.py` loads revision `7152f13`, pinned in `config/checkpoint.json`. Hugging Face has since renamed the repository to `lerobot/pi05_libero_finetuned_v044` and redirects the old name to it, so this is the same checkpoint VLAQuantBench evaluates.
 - **Tokenizer:** Pi0.5 reads its prompt with the tokenizer of [`google/paligemma-3b-pt-224`](https://huggingface.co/google/paligemma-3b-pt-224), a gated repository. Accept its license on that page, then run `hf auth login` or set `HF_TOKEN`.
 - **Benchmark:** [LIBERO](https://libero-project.github.io/) simulated manipulation suites, run through [LeRobot](https://huggingface.co/docs/lerobot/libero). The task definitions and initial states install with the `hf-libero` package. The scene assets download on first use from [`lerobot/libero-assets`](https://huggingface.co/datasets/lerobot/libero-assets) into `~/.cache/libero/assets`.
-- **Results:** the JSON record behind each number in the report lives under `report/results/<date>/`. New runs write to `outputs/`, which git ignores.
+- **Results:** available JSON records live under `report/results/<date>/`. The [reproduction guide](docs/reproducing.md#the-command-and-record-behind-each-table-and-figure) links the original profiling summaries. New runs write to gitignored paths under `outputs/`.
 
 ## Requirements
 
@@ -35,35 +35,41 @@ There is nothing to download by hand. The first run that needs each item below f
 
 ## Setup
 
-Clone the repository, then create the environment with conda or with uv. Both install the versions locked in `uv.lock`.
+Clone the repository, then create the environment with uv or conda. Both use the Python package versions from `uv.lock`.
 
 ```bash
 git clone https://github.com/TheBoyRoy05/PiQuant.git
 cd PiQuant
 ```
 
-**Conda.** `environment.yml` installs Python 3.12 and CMake below 4. It then installs `requirements.txt`, which is exported from `uv.lock`, and this package:
+**uv.** On Linux, run `cmake --version` before the first sync and check that it reports 3.x. LIBERO's `egl-probe` source build calls CMake from your PATH and fails with CMake 4. If needed, run `uv tool install "cmake<4"` and put the directory printed by `uv tool dir --bin` ahead of other CMake installations on your PATH. The project lock also pins CMake 3.x.
+
+Triton needs Python headers for GPU runs. Use `uv sync --locked --managed-python` on Linux if your system Python lacks `Python.h`.
+
+```bash
+uv sync --locked
+uv run python run.py test
+uv run python run.py all --dry-run
+```
+
+**Conda.** `environment.yml` installs Python 3.12 and CMake 3.x before installing the packages in `requirements.txt`:
 
 ```bash
 conda env create -f environment.yml
 conda activate piquant
+python run.py test
+python run.py all --dry-run
 ```
-
-**uv.** `uv sync` builds `.venv` from `uv.lock`. Run the commands below with `uv run` in front, for example `uv run python run.py test`. uv needs two things that conda's route brings itself:
-
-- CMake 3.x, to build LIBERO's `egl-probe` dependency, which fails to build under CMake 4. Without root: `uv tool install "cmake<4"`
-- Python headers, because Triton compiles C against `Python.h`. A system Python often lacks them (`python3.12-dev` on Ubuntu). Without root, let uv use its own Python, which ships them: `uv sync --managed-python`
 
 ## Reproduce
 
-`run.py` runs each experiment with the settings in `config/*.json`, and writes to `outputs/run/<target>/`:
+Start with `run.py` for report results. It loads the checkpoint revision in `config/checkpoint.json`, reads the run settings from `config/`, and writes artifacts under `outputs/run/<target>/`. In an activated conda environment, omit `uv run`, for example `python run.py eval`.
 
 ```bash
-python run.py test            # unit tests, the roofline, the success table and the figures, on a CPU
-python run.py all             # every experiment below, on a GPU, for several hours
-python run.py fused-compiled  # any single target
-python run.py all --dry-run   # print the commands without running them
-python run.py clean           # delete what the targets wrote
+uv run python run.py all             # run the experiment targets with a GPU
+uv run python run.py fused-compiled  # run one target
+uv run python run.py eval            # run the pinned LIBERO evaluations
+uv run python run.py clean           # delete what the targets wrote
 ```
 
 | Target | What it runs | Report | Needs |
@@ -81,20 +87,27 @@ python run.py clean           # delete what the targets wrote
 
 ## Individual commands
 
-The targets wrap the commands below, which also run on their own. With conda, leave out `uv run`.
-
-Evaluate Pi0.5 on one LIBERO suite (default `libero_spatial`, 10 episodes per task). The run also writes the token counts the model sees to `outputs/token_counts.json`:
+Use the commands below when varying a setting. For direct GPU runs, resolve the pinned snapshot from the repository root and export its path:
 
 ```bash
-scripts/eval_libero.sh libero_spatial 10
+PIQUANT_POLICY="$(uv run python -c 'from run import Checkpoint; print(Checkpoint(dry_run=False).path)')"
+export PIQUANT_POLICY
+```
+
+In an activated conda environment, omit `uv run` from the Python commands.
+
+With uv, evaluate Pi0.5 on one LIBERO suite. The run also writes token counts to `outputs/token_counts.json`. With conda, use `python run.py eval`:
+
+```bash
+POLICY="$PIQUANT_POLICY" scripts/eval_libero.sh libero_spatial 10
 ```
 
 Evaluate simulated W8A8 in the Pi0.5 action expert's attention and MLP linears:
 
 ```bash
 MUJOCO_GL=egl uv run python -m piquant.w8a8 \
-  --policy.path=lerobot/pi05_libero_finetuned --policy.compile_model=false --policy.n_action_steps=10 \
-  --env.type=libero --env.task=libero_spatial --eval.batch_size=1 --eval.n_episodes=10 <<< n
+  --policy.path="$PIQUANT_POLICY" --policy.compile_model=false --policy.n_action_steps=10 \
+  --env.type=libero --env.task=libero_spatial --eval.batch_size=1 --eval.n_episodes=10 --seed=1000 <<< n
 ```
 
 Set `PIQUANT_W8A8_TARGET=prefix` to quantize only the language-model prefix's attention and MLP linears. Both variants use floating-point kernels to measure the accuracy impact of INT8 rounding. The first time LIBERO runs on a machine it asks whether to set a custom dataset path. `<<< n` answers no, so the command also runs unattended, as `scripts/eval_libero.sh` does.
@@ -121,7 +134,7 @@ The paired CUDA Graph run checks action parity with fixed inputs and noise befor
 
 ## The command and record behind each table
 
-[docs/reproducing.md](docs/reproducing.md) maps every table and figure in the report to the command that produced it and to its run record under `report/results/`. It also lists the evaluation and benchmark commands, and how to redraw the figures and rebuild the PDF.
+[docs/reproducing.md](docs/reproducing.md) maps each table and figure to its reproduction command and evidence. It also shows how to redraw the figures and rebuild the PDF.
 
 ## Test
 

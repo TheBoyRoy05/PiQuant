@@ -47,8 +47,10 @@ cloudpickle==3.1.2
     # via
     #   gymnasium
     #   hf-libero
-cmake==4.1.3
-    # via lerobot
+cmake==3.31.10
+    # via
+    #   lerobot
+    #   piquant
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   pytest
