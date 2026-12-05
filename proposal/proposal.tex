@@ -92,27 +92,48 @@ same LeRobot runtime \citep{cadene2024lerobot} on Ampere and Blackwell consumer 
 \newpage
 \paragraph{Protocol.} We use LeRobot 0.6.1 with its pinned
 \href{https://huggingface.co/lerobot/pi05_libero_finetuned_v044/tree/7152f13e34c6c115d808aea0e5d08aca74eac14b}
-{\texttt{pi05\_libero\_finetuned\_v044}} checkpoint. Each call uses ten denoising steps and
-predicts 50 actions. We execute ten before replanning. On the RTX 5080 and RTX 3090 Ti,
+{\texttt{pi05\_libero\_finetuned\_v044}} checkpoint. Each call predicts 50 actions and uses ten
+denoising steps outside the step-count ablation. We execute ten actions before replanning.
+On the RTX 5080 and RTX 3090 Ti,
 use the same recorded LIBERO observations and denoising noise for each variant. After 20 warm-up
 calls, time 100 calls and report median and 95th-percentile latency for model calls and for
 observation-to-action wall time. Report peak CUDA allocation after graph warm-up with the policy
-resident. Run the optimized BF16 reference, Q1 W8A8, and the selected candidate in closed loop
-on the RTX 5080 with matched task IDs, initial states, and seeds. For each final variant, plan
-ten episodes per task at each of two held-out seeds across Spatial, Object, Goal, and Long. This gives 800 episodes per variant.
+resident. Run the optimized BF16 reference, compiled Q1 prefix-only W8A8 with the same
+non-quantization optimizations, and the selected compiled candidate in closed loop on the RTX 5080.
+Match task IDs, initial states, and seeds. Plan ten episodes per task at each of two held-out
+seeds across Spatial, Object, Goal, and Long, for 800 episodes per variant.
+
+\paragraph{Feasibility.} The locked \texttt{hf-libero} installation contains ten task definitions
+and their corresponding initial-state files for each new suite, Goal and Long.
+Use \texttt{libero\_goal} and \texttt{libero\_10} in the
+\href{https://huggingface.co/docs/lerobot/libero#available-tasks}{LeRobot evaluation CLI}.
+The environment fetches public scene assets from
+\href{https://huggingface.co/datasets/lerobot/libero-assets}{\texttt{lerobot/libero-assets}} on first use.
+VLAQuantBench evaluated this checkpoint on both suites with 200 episodes per setting and
+reported BF16 success of 94\% on Goal and 95\% on Long \citep{xu2026vlaquantbench}.
+Each of our episode records will include the policy variant, suite, task ID, initial-state index,
+seed, and success flag. We will check that Goal and Long reset and return these fields before
+confirmation and keep confirmation cases separate from calibration and pilot runs.
+
+Our team has a 16 GB RTX 5080 and a 24 GB RTX 3090 Ti, both used for compiled timing in Q1.
+The 2,400 confirmation episodes make up 24 suite, seed, and variant combinations. At the Q1 rate
+of 15--30 minutes per 100 episodes, this is roughly 6--12 GPU-hours. We budget the high end plus
+time for compilation and retries. The pilot will measure headroom on the RTX 5080, and the
+Goal and Long smoke runs will refine the runtime estimate.
 
 \paragraph{Success criteria.} On the RTX 5080, we target at least 5\% lower median model latency
-than compiled Q1 W8A8, with no increase in the 95th percentile. We also target at least 15\% lower
+than compiled Q1 prefix-only W8A8 with the same non-quantization optimizations, with no increase
+in the 95th percentile. We also target at least 15\% lower
 peak CUDA allocation than the optimized BF16 reference. Across the four LIBERO suites, the
 one-sided 95\% lower confidence bound on the paired success difference versus that reference
 must exceed $-3$ percentage points. Compute the bound by resampling paired task clusters within
 each suite. Report suite-level estimates and intervals as well.
 
-\paragraph{First step: a compiled pilot.} Quarter 1 measured task success in eager execution
-and latency under compilation. Before the full study, we will run compiled BF16 and compiled
-prefix W8A8 on the same LIBERO-Spatial episodes and seed, and record peak allocated GPU memory
-for both on the RTX 5080. The pilot checks that the compiled policy succeeds as often as the eager
-one, and it sets the memory baseline for the 15\% target.
+\paragraph{First step.} On the RTX 5080, run BF16 and Q1 prefix W8A8 in eager and compiled modes
+on matched LIBERO-Spatial episodes at one development seed. Record paired success and peak CUDA
+allocation for each compiled variant. Both compiled paths must complete the pilot within the
+device's memory. Investigate compiled-only failures on the same pilot episodes before using
+either path in the joint comparison.
 
 \section{Primary Output}
 
@@ -122,7 +143,6 @@ success differences with confidence intervals for each LIBERO suite. We will rel
 \texttt{piquant} package with the selected kernels, baseline configurations, and commands to
 regenerate the paper's tables and figures from archived run records.
 
-\clearpage
 \makereference
 \bibliography{reference}
 \bibliographystyle{../report/style/dsc180bibstyle}

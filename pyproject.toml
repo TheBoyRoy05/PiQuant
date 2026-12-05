@@ -8,6 +8,8 @@ authors = [
 ]
 requires-python = "==3.12.*"
 dependencies = [
+    # LIBERO's egl-probe source build needs CMake 3.x. LeRobot requires at least 3.29.0.1.
+    "cmake>=3.29.0.1,<4",
     "lerobot[libero,pi]>=0.6.1",
     "matplotlib>=3.11.2",
     "rich>=15",
